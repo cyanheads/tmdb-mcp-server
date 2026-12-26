@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.1](changelog/0.3.x/0.3.1.md) — 2026-12-25
+
+Discover movies and TV by genre or provider name, keyword ID and production company ID. List tools distinguish past-end pages from zero matches and flag TMDB reporting limits.
+
 ## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-11-20 · ⚠️ Breaking
 
 Page title credits and trace episode and franchise details.

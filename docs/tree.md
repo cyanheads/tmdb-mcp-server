@@ -1,6 +1,6 @@
 # tmdb-mcp-server - Directory Structure
 
-Generated on: 2026-11-20 22:12:54
+Generated on: 2026-12-26 00:53:44
 
 ```text
 tmdb-mcp-server/
@@ -154,6 +154,7 @@ tmdb-mcp-server/
 │   │       └── definitions/
 │   │           ├── _shared.ts
 │   │           ├── index.ts
+│   │           ├── list-page.ts
 │   │           ├── tmdb-discover-titles.tool.ts
 │   │           ├── tmdb-get-movie.tool.ts
 │   │           ├── tmdb-get-person.tool.ts
@@ -164,6 +165,7 @@ tmdb-mcp-server/
 │   │           └── tmdb-search-titles.tool.ts
 │   ├── services/
 │   │   └── tmdb/
+│   │       ├── discovery-filters.ts
 │   │       ├── tmdb-service.ts
 │   │       └── types.ts
 │   └── index.ts
@@ -179,6 +181,8 @@ tmdb-mcp-server/
 │   │   └── tmdb-service.test.ts
 │   ├── tools/
 │   │   ├── tmdb-discover-titles.tool.test.ts
+│   │   ├── tmdb-discovery-filters.test.ts
+│   │   ├── tmdb-discovery-links.test.ts
 │   │   ├── tmdb-get-movie.tool.test.ts
 │   │   ├── tmdb-get-person.tool.test.ts
 │   │   ├── tmdb-get-season.tool.test.ts
@@ -212,6 +216,7 @@ tmdb-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
