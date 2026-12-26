@@ -15,6 +15,7 @@ import {
   ProviderSchema,
   renderProvider,
   TMDB_ATTRIBUTION,
+  WatchRegionSchema,
 } from './_shared.js';
 
 export const tmdbGetWatchProviders = tool('tmdb_get_watch_providers', {
@@ -31,12 +32,9 @@ export const tmdbGetWatchProviders = tool('tmdb_get_watch_providers', {
       .describe(
         'TMDB movie or TV id (matching media_type), from tmdb_search_titles or tmdb_discover_titles.',
       ),
-    watch_region: z
-      .string()
-      .regex(/^[A-Z]{2}$/)
-      .describe(
-        'ISO 3166-1 alpha-2 country code, uppercase (e.g. "US", "GB", "DE"). REQUIRED — streaming availability is region-specific (JustWatch); there is no global answer.',
-      ),
+    watch_region: WatchRegionSchema.describe(
+      'ISO 3166-1 alpha-2 country code, case-insensitive (e.g. "US", "GB", "DE"). Required for region-specific availability (JustWatch).',
+    ),
   }),
   output: z.object({
     id: z.number().describe('The title id queried.'),

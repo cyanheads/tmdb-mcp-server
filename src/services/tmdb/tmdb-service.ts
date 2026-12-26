@@ -7,10 +7,23 @@
  * @module services/tmdb/tmdb-service
  */
 
-import type { Context } from '@cyanheads/mcp-ts-core';
-import { configurationError, JsonRpcErrorCode, notFound } from '@cyanheads/mcp-ts-core/errors';
+import { type Context, z } from '@cyanheads/mcp-ts-core';
+import {
+  configurationError,
+  JsonRpcErrorCode,
+  notFound,
+  serializationError,
+} from '@cyanheads/mcp-ts-core/errors';
 import { fetchWithTimeout, type RequestContext, withRetry } from '@cyanheads/mcp-ts-core/utils';
 import { getServerConfig } from '@/config/server-config.js';
+import {
+  genreCatalog,
+  genreIds,
+  nameOrId,
+  originalLanguage,
+  providerCatalog,
+  providerIds,
+} from './discovery-filters.js';
 import type {
   CastMember,
   CrewMember,
@@ -20,7 +33,7 @@ import type {
   GenderLabel,
   MediaType,
   MovieDetail,
-  Network,
+  Organization,
   PaginatedSummary,
   PersonCastCredit,
   PersonCrewCredit,
@@ -32,8 +45,8 @@ import type {
   RawCrewMember,
   RawEpisodeSummary,
   RawExternalIds,
-  RawGenreList,
   RawMovie,
+  RawOrganization,
   RawPaginatedResult,
   RawPerson,
   RawProvider,
@@ -52,9 +65,16 @@ import type {
   WatchProviders,
 } from './types.js';
 
+const pageMetadata = z.object({
+  page: z.number().int().positive(),
+  total_pages: z.number().int().nonnegative(),
+  total_results: z.number().int().nonnegative(),
+});
+
 const BASE_URL = 'https://api.themoviedb.org/3';
 const TIMEOUT_MS = 15_000;
-const COLLECTION_DEADLINE_MS = 40_000;
+const TWO_REQUEST_DEADLINE_MS = 40_000;
+const PROVIDER_CATALOG_TTL_MS = 60 * 60 * 1000;
 
 /** Default image sizes per field — all valid members of the cached size arrays. */
 const POSTER_SIZE = 'w500';
@@ -107,14 +127,20 @@ export interface DiscoverParams {
   vote_count_gte?: number;
   watch_region?: string;
   with_cast?: number[];
+  with_companies?: number[];
   with_crew?: number[];
-  with_genres?: number[];
+  with_genres?: (string | number)[];
+  with_keywords?: number[];
   with_networks?: number[];
   with_original_language?: string;
-  with_watch_providers?: number[];
-  without_genres?: number[];
+  with_watch_providers?: (string | number)[];
+  without_genres?: (string | number)[];
   year?: number;
 }
+
+type ResolvedIds = Partial<
+  Record<'with_genres' | 'without_genres' | 'with_watch_providers', number[]>
+>;
 
 const GENDER_LABELS: Record<number, GenderLabel> = {
   0: 'unknown',
@@ -133,6 +159,13 @@ export class TmdbService {
   private secureBaseUrl = '';
   private movieGenres: Map<number, string> = new Map();
   private tvGenres: Map<number, string> = new Map();
+  private readonly providerCatalogs = new Map<
+    string,
+    {
+      names: ReturnType<typeof providerCatalog>;
+      expiresAtMs: number;
+    }
+  >();
 
   constructor(token: string, defaultLanguage = 'en-US') {
     this.token = token;
@@ -196,8 +229,8 @@ export class TmdbService {
   async init(ctx: RequestContext): Promise<void> {
     const [config, movieGenres, tvGenres] = await Promise.all([
       this.fetch<RawConfiguration>('/configuration', ctx),
-      this.fetch<RawGenreList>('/genre/movie/list', ctx),
-      this.fetch<RawGenreList>('/genre/tv/list', ctx),
+      this.fetch<unknown>('/genre/movie/list', ctx),
+      this.fetch<unknown>('/genre/tv/list', ctx),
     ]);
 
     const base = config.images?.secure_base_url ?? config.images?.base_url;
@@ -207,8 +240,13 @@ export class TmdbService {
       );
     }
     this.secureBaseUrl = base;
-    this.movieGenres = new Map((movieGenres.genres ?? []).map((g) => [g.id, g.name]));
-    this.tvGenres = new Map((tvGenres.genres ?? []).map((g) => [g.id, g.name]));
+    this.movieGenres = genreCatalog(movieGenres, 'movie');
+    this.tvGenres = genreCatalog(tvGenres, 'tv');
+    // TV discovery and series details include History and Romance despite their omission from /genre/tv/list.
+    for (const id of [36, 10749]) {
+      const name = this.movieGenres.get(id);
+      if (name && !this.tvGenres.has(id)) this.tvGenres.set(id, name);
+    }
   }
 
   /* ──────────────────────────── Pure helpers ───────────────────────────── */
@@ -445,7 +483,7 @@ export class TmdbService {
         operation: 'TMDB movie and collection lookup',
         context: ctx,
         signal: ctx.signal,
-        deadlineMs: COLLECTION_DEADLINE_MS,
+        deadlineMs: TWO_REQUEST_DEADLINE_MS,
         // The shared budget wraps both requests. Each HTTP call already owns its retries.
         isTransient: () => false,
       },
@@ -473,6 +511,15 @@ export class TmdbService {
       .map((part) => this.summaryItem({ ...part, media_type: 'movie' }, 'movie'));
   }
 
+  private organization(raw: RawOrganization): Organization {
+    return {
+      id: raw.id,
+      name: raw.name ?? '',
+      ...this.urlField('logo_url', raw.logo_path, LOGO_SIZE),
+      ...(raw.origin_country ? { origin_country: raw.origin_country } : {}),
+    };
+  }
+
   private normalizeMovie(raw: RawMovie, append: MovieAppend[], creditsPage: number): MovieDetail {
     const has = (k: MovieAppend) => append.includes(k);
     const collection = raw.belongs_to_collection;
@@ -486,6 +533,9 @@ export class TmdbService {
       ...(raw.status ? { status: raw.status } : {}),
       ...(raw.release_date ? { release_date: raw.release_date } : {}),
       ...(typeof raw.runtime === 'number' ? { runtime_minutes: raw.runtime } : {}),
+      ...(raw.production_companies
+        ? { production_companies: raw.production_companies.map((c) => this.organization(c)) }
+        : {}),
       genres: (raw.genres ?? []).map((g) => ({ id: g.id, name: g.name })),
       vote_average: raw.vote_average ?? 0,
       vote_count: raw.vote_count ?? 0,
@@ -569,12 +619,6 @@ export class TmdbService {
 
   private normalizeShow(raw: RawShow, append: ShowAppend[], creditsPage: number): ShowDetail {
     const has = (k: ShowAppend) => append.includes(k);
-    const networks: Network[] = (raw.networks ?? []).map((n) => ({
-      id: n.id,
-      name: n.name ?? '',
-      ...this.urlField('logo_url', n.logo_path, LOGO_SIZE),
-      ...(n.origin_country ? { origin_country: n.origin_country } : {}),
-    }));
     const seasons: SeasonSummary[] = (raw.seasons ?? []).map((s) => ({
       season_number: s.season_number ?? 0,
       name: s.name ?? '',
@@ -615,7 +659,10 @@ export class TmdbService {
       ...this.urlField('poster_url', raw.poster_path, POSTER_SIZE),
       ...this.urlField('backdrop_url', raw.backdrop_path, BACKDROP_SIZE),
       ...(createdBy.length > 0 ? { created_by: createdBy } : {}),
-      ...(networks.length > 0 ? { networks } : {}),
+      ...(raw.networks?.length ? { networks: raw.networks.map((n) => this.organization(n)) } : {}),
+      ...(raw.production_companies
+        ? { production_companies: raw.production_companies.map((c) => this.organization(c)) }
+        : {}),
       seasons,
       ...(raw.last_episode_to_air
         ? { last_episode_to_air: this.episodeSummary(raw.last_episode_to_air) }
@@ -798,11 +845,26 @@ export class TmdbService {
 
   /* ──────────────────────────── Discover ───────────────────────────────── */
 
+  private async regionalProviders(media: DiscoverMediaType, region: string, ctx: Context) {
+    const key = `${media}:${region}`;
+    const cached = this.providerCatalogs.get(key);
+    if (cached && cached.expiresAtMs > Date.now()) return cached.names;
+    const raw = await this.fetch<unknown>(
+      `/watch/providers/${media}`,
+      ctx,
+      new URLSearchParams({ watch_region: region }),
+    );
+    ctx.signal.throwIfAborted();
+    const names = providerCatalog(raw);
+    this.providerCatalogs.set(key, { names, expiresAtMs: Date.now() + PROVIDER_CATALOG_TTL_MS });
+    return names;
+  }
+
   async discover(
     params: DiscoverParams,
     ctx: Context,
     language?: string,
-  ): Promise<PaginatedSummary> {
+  ): Promise<PaginatedSummary & { resolved_ids?: ResolvedIds }> {
     const sort =
       params.media_type === 'tv'
         ? params.sort_by.replace('primary_release_date.', 'first_air_date.')
@@ -814,8 +876,14 @@ export class TmdbService {
       language: language ?? this.defaultLanguage,
     });
 
-    if (params.with_genres?.length) qs.set('with_genres', params.with_genres.join(','));
-    if (params.without_genres?.length) qs.set('without_genres', params.without_genres.join(','));
+    const resolved: ResolvedIds = {};
+    const genres = params.media_type === 'tv' ? this.tvGenres : this.movieGenres;
+    for (const field of ['with_genres', 'without_genres'] as const) {
+      const values = params[field];
+      if (!values?.length) continue;
+      resolved[field] = genreIds(values, field, params.media_type, genres);
+      qs.set(field, resolved[field].join(','));
+    }
     if (params.year !== undefined) {
       qs.set(
         params.media_type === 'movie' ? 'primary_release_year' : 'first_air_date_year',
@@ -844,9 +912,10 @@ export class TmdbService {
     if (params.runtime_gte !== undefined) qs.set('with_runtime.gte', String(params.runtime_gte));
     if (params.runtime_lte !== undefined) qs.set('with_runtime.lte', String(params.runtime_lte));
     if (params.with_original_language)
-      qs.set('with_original_language', params.with_original_language);
+      qs.set('with_original_language', originalLanguage(params.with_original_language));
 
-    // OR-joined (pipe) — only meaningful for the applicable media_type.
+    if (params.with_keywords?.length) qs.set('with_keywords', params.with_keywords.join('|'));
+    if (params.with_companies?.length) qs.set('with_companies', params.with_companies.join('|'));
     if (params.media_type === 'movie') {
       if (params.with_cast?.length) qs.set('with_cast', params.with_cast.join('|'));
       if (params.with_crew?.length) qs.set('with_crew', params.with_crew.join('|'));
@@ -854,13 +923,38 @@ export class TmdbService {
     if (params.media_type === 'tv' && params.with_networks?.length) {
       qs.set('with_networks', params.with_networks.join('|'));
     }
-    if (params.with_watch_providers?.length && params.watch_region) {
-      qs.set('with_watch_providers', params.with_watch_providers.join('|'));
-      qs.set('watch_region', params.watch_region);
+    const providers = params.with_watch_providers?.map(nameOrId);
+    const { media_type: media, watch_region: region } = params;
+    const fetchPage = (request: Context, ids?: number[]) => {
+      if (ids?.length && region) {
+        resolved.with_watch_providers = ids;
+        qs.set('with_watch_providers', ids.join('|'));
+        qs.set('watch_region', region);
+      }
+      return this.fetch<RawPaginatedResult>(`/discover/${media}`, request, qs);
+    };
+    let raw: RawPaginatedResult;
+    if (!providers?.length || !region) raw = await fetchPage(ctx);
+    else if (providers.every((value) => typeof value === 'number'))
+      raw = await fetchPage(ctx, providers);
+    else {
+      raw = await withRetry(
+        async ({ signal }) => {
+          const request = { ...ctx, signal };
+          const catalog = await this.regionalProviders(media, region, request);
+          return fetchPage(request, providerIds(providers, media, region, catalog));
+        },
+        {
+          operation: 'TMDB provider lookup and discovery',
+          context: ctx,
+          signal: ctx.signal,
+          deadlineMs: TWO_REQUEST_DEADLINE_MS,
+          isTransient: () => false,
+        },
+      );
     }
-
-    const raw = await this.fetch<RawPaginatedResult>(`/discover/${params.media_type}`, ctx, qs);
-    return this.paginated(raw, params.media_type, params.media_type);
+    const page = this.paginated(raw, media, media);
+    return Object.keys(resolved).length ? { ...page, resolved_ids: resolved } : page;
   }
 
   /* ──────────────────────────── Trending ───────────────────────────────── */
@@ -935,11 +1029,18 @@ export class TmdbService {
     kind: DiscoverMediaType,
     fallbackMedia: MediaType | undefined,
   ): PaginatedSummary {
+    const metadata = pageMetadata.safeParse(raw);
+    if (!metadata.success || !Array.isArray(raw.results)) {
+      throw serializationError(
+        'TMDB returned incomplete pagination or results. The match count is unknown.',
+        {
+          reason: 'incomplete_page',
+        },
+      );
+    }
     return {
-      page: raw.page ?? 1,
-      total_pages: raw.total_pages ?? 0,
-      total_results: raw.total_results ?? 0,
-      results: (raw.results ?? []).map((r) => {
+      ...metadata.data,
+      results: raw.results.map((r) => {
         const withMedia: RawSummaryItem =
           r.media_type || !fallbackMedia ? r : { ...r, media_type: fallbackMedia };
         return this.summaryItem(withMedia, kind);

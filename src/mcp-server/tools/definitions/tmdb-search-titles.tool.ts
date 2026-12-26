@@ -6,13 +6,15 @@
 
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { getTmdbService } from '@/services/tmdb/tmdb-service.js';
+import { listEnrichment, SummaryItemSchema, TMDB_ATTRIBUTION } from './_shared.js';
 import {
-  listEnrichment,
-  noticeTrailer,
-  renderSummaryItem,
-  SummaryItemSchema,
-  TMDB_ATTRIBUTION,
-} from './_shared.js';
+  formatListPage,
+  incompletePage,
+  listPage,
+  listTrailer,
+  pageFields,
+  pageNotices,
+} from './list-page.js';
 
 export const tmdbSearchTitles = tool('tmdb_search_titles', {
   title: 'tmdb-mcp-server: search titles',
@@ -34,7 +36,7 @@ export const tmdbSearchTitles = tool('tmdb_search_titles', {
       .max(2100)
       .optional()
       .describe(
-        'Filter by release/first-air year. Applies to movie and tv modes; ignored for person and multi.',
+        'Filter by movie release year or TV first-air year. A regional movie release can match even when the displayed primary release_year differs. Ignored with a notice for person and multi.',
       ),
     language: z
       .string()
@@ -46,22 +48,15 @@ export const tmdbSearchTitles = tool('tmdb_search_titles', {
       .boolean()
       .default(false)
       .describe('Include adult-content results. Default false.'),
-    page: z
-      .number()
-      .int()
-      .min(1)
-      .max(500)
-      .default(1)
-      .describe('Result page (TMDB returns 20 per page). Use to fetch beyond the first 20.'),
+    page: listPage,
   }),
   output: z.object({
-    page: z.number().describe('Current page (1-indexed).'),
-    total_pages: z.number().describe('Total pages available.'),
-    total_results: z.number().describe('Total matching results across all pages.'),
+    ...pageFields,
     results: z.array(SummaryItemSchema).describe('Ranked results (up to 20 per page).'),
   }),
   enrichment: listEnrichment,
-  enrichmentTrailer: noticeTrailer,
+  enrichmentTrailer: listTrailer,
+  errors: [incompletePage],
 
   async handler(input, ctx) {
     const result = await getTmdbService().search(
@@ -76,30 +71,22 @@ export const tmdbSearchTitles = tool('tmdb_search_titles', {
       ctx,
     );
 
-    ctx.enrich({ attribution: TMDB_ATTRIBUTION });
-    ctx.enrich.total(result.total_results);
-    if (result.results.length === 0) {
-      ctx.enrich.notice(
-        `No titles matched "${input.query}" in ${input.mode} mode. Try a different spelling, broaden the mode to "multi", or drop the year filter.`,
+    const ignoresYear = input.mode === 'person' || input.mode === 'multi';
+    const notices = pageNotices(
+      'search',
+      result,
+      `No titles matched "${input.query}" in ${input.mode} mode. Try a different spelling${input.mode === 'multi' ? '' : ' or broaden the mode to "multi"'}.${input.year && !ignoresYear ? ' You can also drop the year filter.' : ''}`,
+    );
+    if (input.year !== undefined && ignoresYear) {
+      notices.unshift(
+        `Year ${input.year} was ignored in ${input.mode} mode. Use movie or tv mode to filter by year.`,
       );
     }
-
+    ctx.enrich({ attribution: TMDB_ATTRIBUTION });
+    ctx.enrich.total(result.total_results);
+    if (notices.length) ctx.enrich.notice(notices.join(' '));
     return result;
   },
 
-  format: (result) => {
-    if (result.results.length === 0) {
-      return [
-        {
-          type: 'text',
-          text: `No results (${result.total_results} total; page ${result.page}/${result.total_pages}).`,
-        },
-      ];
-    }
-    const lines = [
-      `**${result.total_results} results** (page ${result.page}/${result.total_pages})\n`,
-    ];
-    for (const r of result.results) lines.push(`- ${renderSummaryItem(r)}`);
-    return [{ type: 'text', text: lines.join('\n') }];
-  },
+  format: (result) => formatListPage('search', result),
 });

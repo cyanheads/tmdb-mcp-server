@@ -13,9 +13,12 @@ import {
   CrewMemberSchema,
   detailEnrichment,
   GenreSchema,
+  keywordsField,
+  productionCompaniesField,
   renderCast,
   renderCrew,
   renderGenres,
+  renderOrganizations,
   renderSummaryList,
   renderTitleCreditsPage,
   renderTrailer,
@@ -59,7 +62,7 @@ const EpisodeSummarySchema = z
 export const tmdbGetShow = tool('tmdb_get_show', {
   title: 'tmdb-mcp-server: get show',
   description:
-    'Fetch TV show detail by TMDB series id in a single request. Returns overview, genres, first and last air dates, status, season and episode counts, creators, networks, season summaries, trailers, US content rating, recommendations, similar shows, keywords, and external ids. With credits appended, credits_page pages series-wide cast and crew independently in TMDB order, including grouped roles, jobs, and episode counts. Pass a season_number from seasons to tmdb_get_season for episode detail, or use tmdb_get_watch_providers for streaming availability.',
+    'Fetch TV show detail by TMDB series id in a single request. Returns overview, genres, first and last air dates, status, season and episode counts, creators, networks, season summaries, trailers, US content rating, recommendations, similar shows, keywords, production companies, and external ids. With credits appended, credits_page pages series-wide cast and crew independently in TMDB order, including grouped roles, jobs, and episode counts. Pass a season_number from seasons to tmdb_get_season for episode detail, or use tmdb_get_watch_providers for streaming availability.',
   annotations: { readOnlyHint: true, idempotentHint: true },
   input: z.object({
     series_id: z
@@ -111,6 +114,7 @@ export const tmdbGetShow = tool('tmdb_get_show', {
       .optional()
       .describe('Typical episode runtimes in minutes. Omitted when absent.'),
     genres: z.array(GenreSchema).describe('Genres (full {id,name}).'),
+    production_companies: productionCompaniesField,
     vote_average: z.number().describe('Average rating, 0–10.'),
     vote_count: z.number().describe('Number of votes.'),
     popularity: z.number().describe('TMDB popularity score.'),
@@ -192,10 +196,7 @@ export const tmdbGetShow = tool('tmdb_get_show', {
       .array(SummaryItemSchema)
       .optional()
       .describe('Similar shows. Present when requested.'),
-    keywords: z
-      .array(GenreSchema)
-      .optional()
-      .describe('Keyword tags. Present when keywords requested.'),
+    keywords: keywordsField,
     external_ids: z
       .record(z.string(), z.string())
       .optional()
@@ -259,14 +260,8 @@ export const tmdbGetShow = tool('tmdb_get_show', {
     if (s.backdrop_url) lines.push(markdownImage('backdrop', s.backdrop_url));
     if (s.created_by?.length)
       lines.push('\n**Created by:**', ...s.created_by.map((c) => `- ${renderCast(c)}`));
-    if (s.networks?.length) {
-      lines.push('\n**Networks:**');
-      for (const n of s.networks) {
-        lines.push(
-          `- ${escapeMarkdownInline(n.name)} (id ${n.id})${n.origin_country ? ` — ${escapeMarkdownInline(n.origin_country)}` : ''}${n.logo_url ? ` ${markdownImage('logo', n.logo_url)}` : ''}`,
-        );
-      }
-    }
+    lines.push(...renderOrganizations('Networks', s.networks));
+    lines.push(...renderOrganizations('Production companies', s.production_companies));
     if (s.seasons.length) {
       lines.push('\n**Seasons:**');
       for (const se of s.seasons) {

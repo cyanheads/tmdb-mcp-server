@@ -19,6 +19,14 @@ import { CAST_CREDITS_PAGE_SIZE, CREW_CREDITS_PAGE_SIZE } from '@/services/tmdb/
 export const TMDB_ATTRIBUTION =
   'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
+/** TMDB keys regional availability by uppercase country code. */
+export const WatchRegionSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{2}$/, 'Use a two-letter country code such as GB.')
+  .toUpperCase()
+  .describe('ISO 3166-1 alpha-2 country code, case-insensitive (e.g. "GB").');
+
 export const MediaTypeSchema = z
   .enum(['movie', 'tv', 'person'])
   .describe('Entity kind — pass to the matching detail tool (movie→tmdb_get_movie, etc.).');
@@ -83,7 +91,35 @@ export const GenreSchema = z
     id: z.number().describe('Genre id (namespace differs between movie and tv).'),
     name: z.string().describe('Genre name.'),
   })
-  .describe('A genre or keyword tag.');
+  .describe('A genre in the title’s media vocabulary.');
+
+/** Discovery accepts both namespaces but uses a different parameter for each. */
+export const keywordsField = z
+  .array(
+    z
+      .object({
+        id: z.number().describe('Keyword id for tmdb_discover_titles with_keywords.'),
+        name: z.string().describe('Keyword name.'),
+      })
+      .describe('A TMDB keyword.'),
+  )
+  .optional()
+  .describe('Keyword tags when requested and available.');
+
+/** Company IDs and network IDs are not interchangeable. */
+export const productionCompaniesField = z
+  .array(
+    z
+      .object({
+        id: z.number().describe('Production company id for tmdb_discover_titles with_companies.'),
+        name: z.string().describe('Production company name.'),
+        logo_url: z.string().optional().describe('Full company logo URL when available.'),
+        origin_country: z.string().optional().describe('Origin country code when known.'),
+      })
+      .describe('A credited production company.'),
+  )
+  .optional()
+  .describe('Production companies in TMDB order, independent of append. Omitted when unavailable.');
 
 export const CastMemberSchema = z
   .object({
@@ -325,6 +361,22 @@ export function renderProvider(p: Provider): string {
   return line;
 }
 
+/** Network and company rows use the same layout under separate headings. */
+export function renderOrganizations(
+  label: 'Networks' | 'Production companies',
+  rows: z.infer<typeof productionCompaniesField>,
+): string[] {
+  if (!rows) return [];
+  if (!rows.length) return [`\nNo ${label.toLowerCase()} listed.`];
+  return [
+    `\n**${label}:**`,
+    ...rows.map(
+      (n) =>
+        `- ${escapeMarkdownInline(n.name)} (id ${n.id})${n.origin_country ? ` — ${escapeMarkdownInline(n.origin_country)}` : ''}${n.logo_url ? ` ${markdownImage('logo', n.logo_url)}` : ''}`,
+    ),
+  ];
+}
+
 /** Renders genre/keyword tags as `name (id)` — covers both `name` and `id`. */
 export function renderGenres(genres: Genre[]): string {
   return genres.map((g) => `${escapeMarkdownInline(g.name)} (${g.id})`).join(', ');
@@ -344,11 +396,11 @@ export const noticeTrailer = {
 /** Shared enrichment fields for the three list tools (search/discover/trending). */
 export const listEnrichment = {
   attribution: z.string().describe(TMDB_ATTRIBUTION),
-  totalCount: z.number().describe('Total matching results across all pages (before pagination).'),
+  totalCount: z.number().describe('TMDB-reported total_results. See notice for reporting limits.'),
   notice: z
     .string()
     .optional()
-    .describe('Recovery guidance when results are empty, or region/filter caveats.'),
+    .describe('Pagination and reporting limits, empty-page guidance, or filter caveats.'),
 } as const;
 
 /** Shared enrichment fields for the detail tools (movie/show/season/person/watch). */

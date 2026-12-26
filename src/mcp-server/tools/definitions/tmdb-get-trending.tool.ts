@@ -5,13 +5,15 @@
 
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { getTmdbService } from '@/services/tmdb/tmdb-service.js';
+import { listEnrichment, SummaryItemSchema, TMDB_ATTRIBUTION } from './_shared.js';
 import {
-  listEnrichment,
-  noticeTrailer,
-  renderSummaryItem,
-  SummaryItemSchema,
-  TMDB_ATTRIBUTION,
-} from './_shared.js';
+  formatListPage,
+  incompletePage,
+  listPage,
+  listTrailer,
+  pageFields,
+  pageNotices,
+} from './list-page.js';
 
 export const tmdbGetTrending = tool('tmdb_get_trending', {
   title: 'tmdb-mcp-server: get trending',
@@ -30,18 +32,17 @@ export const tmdbGetTrending = tool('tmdb_get_trending', {
       .default('week')
       .describe('Trending window. "day" is more volatile; "week" is steadier.'),
     language: z.string().optional().describe('Response language (ISO 639-1[-COUNTRY]).'),
-    page: z.number().int().min(1).max(500).default(1).describe('Result page (20 per page).'),
+    page: listPage,
   }),
   output: z.object({
-    page: z.number().describe('Current page (1-indexed).'),
-    total_pages: z.number().describe('Total pages available.'),
-    total_results: z.number().describe('Total trending results across all pages.'),
+    ...pageFields,
     results: z
       .array(SummaryItemSchema)
       .describe('Ranked trending summary cards (up to 20 per page).'),
   }),
   enrichment: listEnrichment,
-  enrichmentTrailer: noticeTrailer,
+  enrichmentTrailer: listTrailer,
+  errors: [incompletePage],
 
   async handler(input, ctx) {
     const result = await getTmdbService().getTrending(
@@ -54,30 +55,16 @@ export const tmdbGetTrending = tool('tmdb_get_trending', {
       ctx,
     );
 
+    const notices = pageNotices(
+      'trending',
+      result,
+      'No trending results returned — try the other time_window or a specific media_type.',
+    );
     ctx.enrich({ attribution: TMDB_ATTRIBUTION });
     ctx.enrich.total(result.total_results);
-    if (result.results.length === 0) {
-      ctx.enrich.notice(
-        'No trending results returned — try the other time_window or a specific media_type.',
-      );
-    }
-
+    if (notices.length) ctx.enrich.notice(notices.join(' '));
     return result;
   },
 
-  format: (result) => {
-    if (result.results.length === 0) {
-      return [
-        {
-          type: 'text',
-          text: `No trending results (${result.total_results} total; page ${result.page}/${result.total_pages}).`,
-        },
-      ];
-    }
-    const lines = [
-      `**${result.total_results} trending** (page ${result.page}/${result.total_pages})\n`,
-    ];
-    for (const r of result.results) lines.push(`- ${renderSummaryItem(r)}`);
-    return [{ type: 'text', text: lines.join('\n') }];
-  },
+  format: (result) => formatListPage('trending', result),
 });

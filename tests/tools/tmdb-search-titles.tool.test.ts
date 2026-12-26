@@ -4,7 +4,7 @@
  * @module tests/tools/tmdb-search-titles.tool.test
  */
 
-import { createMockContext, getEnrichment } from '@cyanheads/mcp-ts-core/testing';
+import { createMockContext, getEnrichment, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   initServiceForTools,
@@ -23,11 +23,62 @@ const { tmdbSearchTitles } = await import(
 );
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   setRoutes(STARTUP_ROUTES);
 });
 
 describe('tmdbSearchTitles', () => {
+  it.each([
+    ['movie', 'year'],
+    ['tv', 'first_air_date_year'],
+    ['person', null],
+    ['multi', null],
+  ] as const)('sends year only when supported by %s', async (mode, field) => {
+    await initServiceForTools({
+      [`/search/${mode}`]: {
+        page: 1,
+        total_pages: 1,
+        total_results: 1,
+        results: [{ id: 1, name: 'Tom' }],
+      },
+    });
+    const fetch = vi.spyOn(await import('@cyanheads/mcp-ts-core/utils'), 'fetchWithTimeout');
+    const result = await runToolContract(tmdbSearchTitles, { query: 'Tom', mode, year: 1993 });
+    const query = new URL(String(fetch.mock.calls[0]?.[0])).searchParams;
+    expect(query.get('year')).toBe(field === 'year' ? '1993' : null);
+    expect(query.get('first_air_date_year')).toBe(field === 'first_air_date_year' ? '1993' : null);
+    expect(result.isError).not.toBe(true);
+    if (field) expect(result.structuredContent).not.toHaveProperty('notice');
+    else
+      expect(result.structuredContent).toHaveProperty('notice', expect.stringContaining('ignored'));
+  });
+  it.each(['person', 'multi'] as const)(
+    'discloses ignored years with %s pagination notices',
+    async (mode) => {
+      for (const [total_results, total_pages, fragment] of [
+        [0, 0, 'No titles matched'],
+        [30, 2, 'ended at page 2'],
+        [10000, 500, 'reporting limit'],
+      ] as const) {
+        await initServiceForTools({
+          [`/search/${mode}`]: { page: 3, total_pages, total_results, results: [] },
+        });
+        const result = await runToolContract(tmdbSearchTitles, {
+          query: 'Tom',
+          mode,
+          year: 1993,
+          page: 3,
+        });
+        expect(result.structuredContent).toMatchObject({ totalCount: total_results });
+        for (const surface of [result.structuredContent, result.content]) {
+          expect(JSON.stringify(surface)).toMatch(/year 1993 was ignored/i);
+          expect(JSON.stringify(surface)).toContain(fragment);
+          expect(JSON.stringify(surface)).not.toContain('drop the year');
+        }
+      }
+    },
+  );
   it('resolves a name to ranked results with ids (headline path)', async () => {
     await initServiceForTools({
       '/search/multi': {
@@ -55,7 +106,7 @@ describe('tmdbSearchTitles', () => {
       },
     });
 
-    const ctx = createMockContext();
+    const ctx = createMockContext({ errors: tmdbSearchTitles.errors });
     const input = tmdbSearchTitles.input.parse({ query: 'fight club' });
     const result = await tmdbSearchTitles.handler(input, ctx);
 
@@ -81,7 +132,7 @@ describe('tmdbSearchTitles', () => {
     await initServiceForTools({
       '/search/movie': { page: 1, total_pages: 1, total_results: 0, results: [] },
     });
-    const ctx = createMockContext();
+    const ctx = createMockContext({ errors: tmdbSearchTitles.errors });
     const input = tmdbSearchTitles.input.parse({ query: 'zzxqq', mode: 'movie' });
     const result = await tmdbSearchTitles.handler(input, ctx);
 
@@ -93,7 +144,7 @@ describe('tmdbSearchTitles', () => {
 
   it('propagates an upstream failure (non-OK throws)', async () => {
     await initServiceForTools(); // no /search route → mock throws NotFound
-    const ctx = createMockContext();
+    const ctx = createMockContext({ errors: tmdbSearchTitles.errors });
     const input = tmdbSearchTitles.input.parse({ query: 'anything', mode: 'movie' });
     await expect(tmdbSearchTitles.handler(input, ctx)).rejects.toThrow();
   });

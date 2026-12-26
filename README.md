@@ -13,7 +13,7 @@
 
 <div align="center">
 
-[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/tmdb-mcp-server/releases/latest/download/tmdb-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=tmdb-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvdG1kYi1tY3Atc2VydmVyIl0sImVudiI6eyJUTURCX0FQSV9LRVkiOiJ5b3VyLXRtZGItcmVhZC1hY2Nlc3MtdG9rZW4ifX0=) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22tmdb-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Ftmdb-mcp-server%22%5D%2C%22env%22%3A%7B%22TMDB_API_KEY%22%3A%22your-tmdb-read-access-token%22%7D%7D)
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/tmdb-mcp-server/releases/latest/download/tmdb-mcp-server.mcpb) [![Install in Codex](https://img.shields.io/badge/Install_in-Codex-000000?style=for-the-badge&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU%2BT3BlbkFJPC90aXRsZT48cGF0aCBmaWxsPSJ3aGl0ZSIgZD0iTTIyLjI4MTkgOS44MjExYTUuOTg0NyA1Ljk4NDcgMCAwIDAtLjUxNTctNC45MTA4IDYuMDQ2MiA2LjA0NjIgMCAwIDAtNi41MDk4LTIuOUE2LjA2NTEgNi4wNjUxIDAgMCAwIDQuOTgwNyA0LjE4MThhNS45ODQ3IDUuOTg0NyAwIDAgMC0zLjk5NzcgMi45IDYuMDQ2MiA2LjA0NjIgMCAwIDAgLjc0MjcgNy4wOTY2IDUuOTggNS45OCAwIDAgMCAuNTExIDQuOTEwNyA2LjA1MSA2LjA1MSAwIDAgMCA2LjUxNDYgMi45MDAxQTUuOTg0NyA1Ljk4NDcgMCAwIDAgMTMuMjU5OSAyNGE2LjA1NTcgNi4wNTU3IDAgMCAwIDUuNzcxOC00LjIwNTggNS45ODk0IDUuOTg5NCAwIDAgMCAzLjk5NzctMi45MDAxIDYuMDU1NyA2LjA1NTcgMCAwIDAtLjc0NzUtNy4wNzI5em0tOS4wMjIgMTIuNjA4MWE0LjQ3NTUgNC40NzU1IDAgMCAxLTIuODc2NC0xLjA0MDhsLjE0MTktLjA4MDQgNC43NzgzLTIuNzU4MmEuNzk0OC43OTQ4IDAgMCAwIC4zOTI3LS42ODEzdi02LjczNjlsMi4wMiAxLjE2ODZhLjA3MS4wNzEgMCAwIDEgLjAzOC4wNTJ2NS41ODI2YTQuNTA0IDQuNTA0IDAgMCAxLTQuNDk0NSA0LjQ5NDR6bS05LjY2MDctNC4xMjU0YTQuNDcwOCA0LjQ3MDggMCAwIDEtLjUzNDYtMy4wMTM3bC4xNDIuMDg1MiA0Ljc4MyAyLjc1ODJhLjc3MTIuNzcxMiAwIDAgMCAuNzgwNiAwbDUuODQyOC0zLjM2ODV2Mi4zMzI0YS4wODA0LjA4MDQgMCAwIDEtLjAzMzIuMDYxNUw5Ljc0IDE5Ljk1MDJhNC40OTkyIDQuNDk5MiAwIDAgMS02LjE0MDgtMS42NDY0ek0yLjM0MDggNy44OTU2YTQuNDg1IDQuNDg1IDAgMCAxIDIuMzY1NS0xLjk3MjhWMTEuNmEuNzY2NC43NjY0IDAgMCAwIC4zODc5LjY3NjVsNS44MTQ0IDMuMzU0My0yLjAyMDEgMS4xNjg1YS4wNzU3LjA3NTcgMCAwIDEtLjA3MSAwbC00LjgzMDMtMi43ODY1QTQuNTA0IDQuNTA0IDAgMCAxIDIuMzQwOCA3Ljg3MnptMTYuNTk2MyAzLjg1NThMMTMuMTAzOCA4LjM2NCAxNS4xMTkyIDcuMmEuMDc1Ny4wNzU3IDAgMCAxIC4wNzEgMGw0LjgzMDMgMi43OTEzYTQuNDk0NCA0LjQ5NDQgMCAwIDEtLjY3NjUgOC4xMDQydi01LjY3NzJhLjc5Ljc5IDAgMCAwLS40MDctLjY2N3ptMi4wMTA3LTMuMDIzMWwtLjE0Mi0uMDg1Mi00Ljc3MzUtMi43ODE4YS43NzU5Ljc3NTkgMCAwIDAtLjc4NTQgMEw5LjQwOSA5LjIyOTdWNi44OTc0YS4wNjYyLjA2NjIgMCAwIDEgLjAyODQtLjA2MTVsNC44MzAzLTIuNzg2NmE0LjQ5OTIgNC40OTkyIDAgMCAxIDYuNjgwMiA0LjY2ek04LjMwNjUgMTIuODYzbC0yLjAyLTEuMTYzOGEuMDgwNC4wODA0IDAgMCAxLS4wMzgtLjA1NjdWNi4wNzQyYTQuNDk5MiA0LjQ5OTIgMCAwIDEgNy4zNzU3LTMuNDUzN2wtLjE0Mi4wODA1TDguNzA0IDUuNDU5YS43OTQ4Ljc5NDggMCAwIDAtLjM5MjcuNjgxM3ptMS4wOTc2LTIuMzY1NGwyLjYwMi0xLjQ5OTggMi42MDY5IDEuNDk5OHYyLjk5OTRsLTIuNTk3NCAxLjQ5OTctMi42MDY3LTEuNDk5N1oiLz48L3N2Zz4%3D)](https://developers.openai.com/codex/mcp) [![Install in GitHub Copilot](https://img.shields.io/badge/Install_in-GitHub_Copilot-000000?style=for-the-badge&logo=githubcopilot&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22tmdb-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Ftmdb-mcp-server%22%5D%2C%22env%22%3A%7B%22TMDB_API_KEY%22%3A%22your-tmdb-read-access-token%22%7D%7D)
 
 [![Framework](https://img.shields.io/badge/Built%20on-@cyanheads/mcp--ts--core-67E8F9?style=flat-square)](https://www.npmjs.com/package/@cyanheads/mcp-ts-core)
 
@@ -34,7 +34,7 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 | `tmdb_get_show` | Full TV show detail — overview, air dates, status, season/episode counts, creators, networks, season summaries, cast, trailers, content rating. |
 | `tmdb_get_season` | Season cast, episode metadata, directing and writing credits, and optional guest appearances. |
 | `tmdb_get_person` | Person detail and full filmography — biography, vital dates, the `combined_credits` cast/crew lists, and cross-platform external ids. |
-| `tmdb_discover_titles` | Filtered, sorted discovery across movies or TV — the power-query: genre, date/vote ranges, vote-count floor, cast/crew/network, watch providers, runtime, sort. |
+| `tmdb_discover_titles` | Find movies or shows by genre, keyword, production company, regional provider, language, date, votes, runtime, cast, crew or network. |
 | `tmdb_get_trending` | Trending movies, TV, or people for the day or week. |
 | `tmdb_get_watch_providers` | Region-scoped streaming availability (JustWatch) — flatrate/rent/buy/ads/free provider lists plus the TMDB link. A region code is required. |
 
@@ -52,7 +52,7 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 ### `tmdb_search_titles` <sub>tool</sub>
 
 - `multi` mode (default) mixes movies, shows, and people, tagged with `media_type`; `movie`, `tv`, or `person` restrict to one type
-- Optional `year` (movie/tv modes), `language`, `include_adult`, and `page`; empty results return normally with recovery guidance
+- `year` filters movies and TV shows. A movie can match a regional release year even when its displayed `release_year` differs. In `multi` and `person` modes, a notice explains that the server ignored the year. You can also set `language`, `include_adult`, and `page`.
 - Each result carries `id`, `media_type`, title/name, `release_year`, `overview`, `vote_average`, `genre_names`, and a poster or profile URL
 
 ---
@@ -62,6 +62,7 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 - Returns credits, videos, recommendations, similar, keywords, external ids, and release dates in one call; trim the `append` array (e.g. `["credits"]`) to shrink the payload
 - With credits requested, each `credits_page` returns up to 15 cast and 50 crew entries. Follow `next_credits_page` while either list continues.
 - Collection membership comes from movie detail. Include `"collection"` in `append` to fetch the franchise’s films in release-date order, with undated films last.
+- `production_companies` comes from the movie itself, even with `append: []`. Pass company IDs to `with_companies` in discovery.
 - No streaming availability; use `tmdb_get_watch_providers`
 
 ---
@@ -69,7 +70,7 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 ### `tmdb_get_show` <sub>tool</sub>
 
 - `credits` includes cast roles and crew jobs across seasons, with episode counts. Follow `next_credits_page` for later entries. `content_ratings` supplies the US TV rating.
-- Adds season summaries, creators, networks, and the last/next episode to air
+- Returns season summaries, creators, networks, production companies, and the last and next episodes to air. Use `networks[].id` for `with_networks` and `production_companies[].id` for `with_companies`.
 - Pass a `season_number` from `seasons[]` to `tmdb_get_season` for episodes
 
 ---
@@ -94,7 +95,10 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 
 ### `tmdb_discover_titles` <sub>tool</sub>
 
-- Filter by `with_genres`/`without_genres`, `year` or a `release_date_gte`/`lte` window, `vote_average` range, `vote_count_gte`, `with_cast`/`with_crew` (movie), `with_networks` (tv), `with_watch_providers` + `watch_region`, `with_original_language`, and `runtime` range
+- Mix IDs and exact names in `with_genres`, `without_genres`, and `with_watch_providers`. Names ignore case. All required genres must match. Excluded genres must be absent. The response shows the IDs in `resolved_ids`. Numeric strings count as IDs, even when a provider has a numeric name.
+- For A24 horror movies, use `{"media_type":"movie","with_companies":[41077],"with_genres":["Horror"]}`. Get company and keyword IDs from `production_companies[].id` and `keywords[].id` on movie or show detail. `with_keywords`, `with_companies`, and `with_watch_providers` each match any listed ID. Different filters apply together.
+- For provider names, supply a region, such as `{"media_type":"tv","with_watch_providers":["Netflix"],"watch_region":"gb"}`. Check subscription availability separately with `tmdb_get_watch_providers`.
+- Filter by `year` or a `release_date_gte`/`release_date_lte` window, vote average, `vote_count_gte`, cast or crew (movies), networks (TV), runtime, or original language. `with_original_language` takes a TMDB language code like `ja` or alternatives like `ja|en`.
 - Sort by popularity, revenue, vote average, vote count, or release date; pair `vote_average.desc` with `vote_count_gte` (~100–1000) to keep low-vote titles out of the top
 - Filters that don't apply to the media type produce a notice; `with_watch_providers` without `watch_region` returns `region_required`
 
@@ -111,7 +115,7 @@ Movie and TV metadata powered by The Movie Database (TMDB). Search titles and pe
 ### `tmdb_get_watch_providers` <sub>tool</sub>
 
 - Returns flatrate, rent, buy, ads, and free provider lists with logo URLs, plus the TMDB JustWatch `link`
-- `watch_region` (ISO 3166-1 alpha-2) is required; the response always states the region
+- `watch_region` is required. Use a two-letter country code in either case. The response uses uppercase.
 - Check the resolved title and year against the intended movie or show. An empty list means TMDB has no listings for that region. `available_regions` lists region codes with provider data.
 
 ---
@@ -158,8 +162,9 @@ TMDB-specific:
 Agent-friendly output:
 
 - TMDB attribution on every response in `enrichment.attribution`
-- List responses carry total counts, page/total-pages, and a notice of the filters actually applied
-- Empty results return normally with recovery guidance, not as errors
+- Search, discovery, and trending return `page`, `total_pages`, `total_results` and the same count in `totalCount`. Read `notice` before treating these numbers as exact. Discovery’s 20,001 results across 1,001 pages mean at least 20,001 matches. Search and trending can reach their reporting limit of 10,000 results on 500 pages.
+- Only pages 1–500 are accessible, even when TMDB reports more. Narrow the query to reach other matches. Empty pages past the end identify the last page.
+- Zero matches return recovery guidance. Incomplete upstream pages return `incomplete_page` instead of a guessed count.
 - Watch-provider results always state the region; capped filmographies disclose their full totals
 
 ## Getting started
@@ -206,9 +211,16 @@ All configuration is validated at startup via Zod schemas. Key environment varia
 | `LOG_TOOL_FAILURE_PAYLOADS` | Log failed tool arguments and results, redacted by key name and capped at `LOG_TOOL_FAILURE_PAYLOAD_MAX_BYTES` (default `16384`). Free-form values may contain secrets. | `false` |
 | `STORAGE_PROVIDER_TYPE` | Storage backend. | `in-memory` |
 | `OTEL_ENABLED` | Enable [OpenTelemetry instrumentation](https://github.com/cyanheads/mcp-ts-core/tree/main/docs/telemetry) (spans, metrics, completion logs). | `false` |
+| `MCP_USAGE_REPORTING` | Opt in to daily [usage reports](#usage-reports). Respects `DO_NOT_TRACK`. | unset (off) |
 | `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | OTLP log endpoint. | — |
 
 See [`.env.example`](./.env.example) for the full list of optional overrides.
+
+### Usage reports
+
+Usage reports are **off by default**. Set `MCP_USAGE_REPORTING=true` to opt in. A nonblank `DO_NOT_TRACK` value other than `0`, `false`, `no`, or `off` keeps reports off.
+
+Once a day and at shutdown, the server sends tool-call counts, failure types, latency, server and runtime versions, OS, and CPU architecture to `https://telemetry.cyanheads.com/v1/reports`. A keyed hash of a random ID identifies the installation. Reports never include argument values, results, error messages, environment values, or hostnames. Set `MCP_USAGE_REPORTING_ENDPOINT` to use your own receiver. See the [full report format](https://github.com/cyanheads/mcp-ts-core/blob/main/framework-skills/api-telemetry/SKILL.md#usage-reports).
 
 ## Running the server
 

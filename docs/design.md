@@ -13,11 +13,11 @@ Film and television metadata via The Movie Database (TMDB) v3 REST API — searc
 | Name | Description | Key Inputs | Annotations |
 |:-----|:------------|:-----------|:------------|
 | `tmdb_search_titles` | Search movies, TV, and people by name. Required first step — TMDB keys on integer IDs, not titles. Returns ranked results with `id`, `media_type`, title/name, year, overview, `vote_average`, genre names, and full poster/profile URLs. | `query`, `mode`, `year`, `language`, `include_adult`, `page` | `readOnlyHint`, `openWorldHint` |
-| `tmdb_get_movie` | Movie detail, paged credits, and franchise membership. Request `collection` for release-ordered parts. | `movie_id`, `language`, `append`, `credits_page` | `readOnlyHint`, `idempotentHint` |
-| `tmdb_get_show` | Series detail with paged series-wide cast roles and crew jobs. | `series_id`, `language`, `append`, `credits_page` | `readOnlyHint`, `idempotentHint` |
+| `tmdb_get_movie` | Movie detail, production companies, paged credits, and franchise membership. Request `collection` for release-ordered parts. | `movie_id`, `language`, `append`, `credits_page` | `readOnlyHint`, `idempotentHint` |
+| `tmdb_get_show` | Series detail with production companies and paged series-wide cast roles and crew jobs. | `series_id`, `language`, `append`, `credits_page` | `readOnlyHint`, `idempotentHint` |
 | `tmdb_get_season` | Season episodes, directing and writing credits, and optional guest appearances. | `series_id`, `season_number`, `language`, `include_guest_stars` | `readOnlyHint`, `idempotentHint` |
 | `tmdb_get_person` | Person detail by id. Biography, birth/death, place of birth, known-for department, and paged `combined_credits` as cast and crew. | `person_id`, `language`, `credits_page` | `readOnlyHint`, `idempotentHint` |
-| `tmdb_discover_titles` | Filtered title discovery (movie or tv). Genre(s), release-year range, vote range, vote-count floor, cast/crew (movie), network (tv), watch providers + region, language, runtime, sort (popularity/revenue/vote/date). The power-query entry point. | `media_type`, `sort_by`, `with_genres`, `year`/`release_date_*`, `vote_average_*`, `vote_count_gte`, `with_cast`, `with_crew`, `with_networks`, `with_watch_providers`+`watch_region`, `with_original_language`, `runtime_*`, `page` | `readOnlyHint`, `openWorldHint` |
+| `tmdb_discover_titles` | Filtered title discovery (movie or tv). Genres, keywords, production companies, release-year range, vote range, vote-count floor, cast/crew (movie), network (tv), watch providers + region, language, runtime, sort (popularity/revenue/vote/date). The power-query entry point. | `media_type`, `sort_by`, `with_genres`, `without_genres`, `with_keywords`, `with_companies`, `year`/`release_date_*`, `vote_average_*`, `vote_count_gte`, `with_cast`, `with_crew`, `with_networks`, `with_watch_providers`+`watch_region`, `with_original_language`, `runtime_*`, `page` | `readOnlyHint`, `openWorldHint` |
 | `tmdb_get_trending` | Trending movies, TV, or people for the day or week. Ranked entities with standard summary fields. | `media_type`, `time_window`, `language`, `page` | `readOnlyHint`, `openWorldHint` |
 | `tmdb_get_watch_providers` | Where a title streams, by region. flatrate/rent/buy/ads/free provider lists with logo URLs and the JustWatch-backed TMDB link, for one country. | `media_type`, `id`, `watch_region` | `readOnlyHint`, `openWorldHint` |
 
@@ -188,12 +188,11 @@ Every tool populates an `enrichment` block (the success-path counterpart to `err
 |:-----------------|:-----|:------|:------|
 | `attribution` | echo (string) | all tools | Constant: `This product uses the TMDB API but is not endorsed or certified by TMDB.` Satisfies the mandatory-attribution requirement on every response surface. |
 | `totalCount` | total | list tools (search, discover, trending) | `ctx.enrich.total(total_results)`. **Required** field — populated on every list response (including empty). |
-| `notice` | notice | list/detail tools | Empty-result recovery guidance, or region caveats. |
-| `queryEcho` | echo | search, discover | The effective filters as the server parsed them — so the agent sees what was actually queried. |
+| `notice` | notice | list/detail tools | Pagination limits, ignored filters, recovery guidance and region caveats. |
 
-**Capped-list truncation — declared OPTIONAL.** TMDB paginates at 20 results/page. List tools return one page as-is and disclose pagination via `totalCount` (required, via the total enricher) plus `page`/`totalPages` in `output`. They do **not** apply a server-side cap that slices a larger fetched set, so `ctx.enrich.truncated()` is generally not fired — and the framework only populates `truncated`/`shown`/`cap` when a cap is actually hit. Per the hard constraint, any truncation fields stay optional in the schema; declaring them required would throw -32007 on every non-truncated result. (If a future tool fetches multiple pages and slices, it would fire `ctx.enrich.truncated({ shown, cap })` then.)
+**Pagination.** Preserve TMDB’s numbers. Every list returns up to 20 rows and accepts pages 1–500. A zero count merits no-match guidance. A positive count with no rows can mean the requested page exceeded the last page, or that TMDB returned an empty page within range. A missing count or row list is an `incomplete_page` error.
 
-`ctx.enrich.echo(...)` renders scalar echoes cleanly; structured enrichment (none needed here beyond scalars) would require an `enrichmentTrailer.render`.
+**Reporting limits.** Discovery’s 20001/1001 pair represents at least 20,001 matches. Even uncapped counts can span more than 500 pages, so the access warning depends on `total_pages` independently. Search and trending can report 10000/500. That boundary alone cannot establish how many more matches exist. The list heading and the enrichment trailer qualify the reported numbers.
 
 ---
 
@@ -206,7 +205,7 @@ Every tool populates an `enrichment` block (the success-path counterpart to `err
 | `tmdb_get_show` | `GET /tv/{series_id}` | `aggregate_credits,videos,recommendations,similar,keywords,external_ids,content_ratings` |
 | `tmdb_get_season` | `GET /tv/{series_id}/season/{season_number}` | `credits` (gives season-level regular cast; guest stars are already in each episode object without append). `series_id` is NOT in the API response — echo it from the input parameter. Season root also includes `vote_average` (season aggregate). |
 | `tmdb_get_person` | `GET /person/{person_id}` | `combined_credits,external_ids` |
-| `tmdb_discover_titles` | `GET /discover/movie` · `GET /discover/tv` | — (discover does not support append). Range/filter param translation: Zod snake_case fields → API dot-notation (e.g. `vote_count_gte` → `vote_count.gte`). Array fields: `with_genres`/`without_genres` joined with `,`; `with_cast`/`with_crew`/`with_networks`/`with_watch_providers` joined with `|`. |
+| `tmdb_discover_titles` | `GET /discover/movie` · `GET /discover/tv` | Range keys use dot notation. Provider names require the regional `GET /watch/providers/{movie,tv}` catalog. |
 | `tmdb_get_trending` | `GET /trending/{all\|movie\|tv\|person}/{day\|week}` | — |
 | `tmdb_get_watch_providers` | `GET /{movie,tv}/{id}` | `watch/providers` alongside localized title details |
 | Startup cache | `GET /configuration` · `GET /genre/movie/list` · `GET /genre/tv/list` | — |
@@ -223,7 +222,7 @@ Every tool populates an `enrichment` block (the success-path counterpart to `err
 
 | # | Namespace | Source | Output mapping |
 |:--|:----------|:-------|:---------------|
-| 1 | (root) | `/movie/{id}` | title, overview, runtime, status, `release_date`, genres (full), budget, revenue, `vote_average`/`vote_count`, `imdb_id`(via external_ids), poster/backdrop URLs, homepage, tagline |
+| 1 | (root) | `/movie/{id}` | title, overview, runtime, status, `release_date`, genres (full), production companies, budget, revenue, `vote_average`/`vote_count`, `imdb_id`(via external_ids), poster/backdrop URLs, homepage, tagline |
 | 2 | `credits` | appended | `cast[]` (name, character, profile URL, order) capped to top N; `crew[]` filtered to key roles (Director, Writer, Screenplay, Creator) |
 | 3 | `videos` | appended | trailers/teasers — filtered to YouTube `site`, surface `key` + a `https://www.youtube.com/watch?v={key}` URL + type/name |
 | 4 | `recommendations` | appended | id, title, media_type, year, poster URL, vote_average (summary cards) |
@@ -240,7 +239,7 @@ The table answers the implementation questions early: which append keys, how `ca
 
 ## Tool Design Details
 
-Conventions across all tools: `language` is an optional ISO-639-1[-COUNTRY] string defaulting to the configured `TMDB_LANGUAGE`. All image fields in outputs are full URLs (optional — omitted when the upstream path is null). All list tools return `page`, `total_pages`, `total_results`, and a `results[]` array; `totalCount` is carried via `ctx.enrich.total`.
+Where supported, `language` is an optional ISO-639-1[-COUNTRY] string defaulting to the configured `TMDB_LANGUAGE`. All image fields in outputs are full URLs (optional — omitted when the upstream path is null). All list tools return `page`, `total_pages`, `total_results`, and a `results[]` array; `totalCount` is carried via `ctx.enrich.total`.
 
 ### `tmdb_search_titles`
 
@@ -254,7 +253,7 @@ z.object({
   mode: z.enum(['multi', 'movie', 'tv', 'person']).default('multi')
     .describe('What to search. "multi" (default) returns mixed movies, shows, and people ranked together — each result carries media_type. "movie"/"tv"/"person" restrict to one type and enable type-specific ranking.'),
   year: z.number().int().min(1850).max(2100).optional()
-    .describe('Filter by release/first-air year. Applies to movie and tv modes; ignored for person and multi.'),
+    .describe('Filter by movie release year or TV first-air year. Regional releases can match a different year from the primary release. Ignored with a notice for person and multi.'),
   language: z.string().optional()
     .describe('Response language as ISO 639-1, optionally with region (e.g. "en-US", "fr"). Defaults to the server-configured language.'),
   include_adult: z.boolean().default(false)
@@ -269,7 +268,7 @@ z.object({
 
 **`format()`** renders each result with its id, media_type, title, year, vote, genres, and the relevant image URL (so `content[]`-only clients get the ids needed to chain).
 
-**Errors:** none declared beyond baseline. An empty `results[]` is a valid response, not an error — handler fires `ctx.enrich.notice('No titles matched "<query>" in <mode> mode. Try a different spelling, broaden the mode to "multi", or drop the year filter.')` and `ctx.enrich.total(0)`.
+**Empty results.** Apply the [list pagination rules](#enrichment-plan). An ignored year notice can accompany the pagination notice.
 
 ### `tmdb_get_movie`
 
@@ -289,7 +288,7 @@ z.object({
 })
 ```
 
-**Output (key fields):** `id`, `title`, `original_title`, `tagline` (optional), `overview` (optional), `status`, `release_date` (optional), `runtime_minutes` (optional), `genres` (`{id,name}[]`), `vote_average`, `vote_count`, `popularity`, `budget` (optional), `revenue` (optional), `homepage` (optional), `imdb_id` (optional), `us_certification` (optional — from `release_dates`), `poster_url`/`backdrop_url` (optional), `cast` (optional `{ id, name, character, order, profile_url? }[]`, top ~15), `crew_key` (optional `{ id, name, job, department, profile_url? }[]` — Director/Writer/Screenplay/Producer), `trailers` (optional `{ name, key, url, type, site }[]` — YouTube), `recommendations`/`similar` (optional summary-card arrays), `keywords` (optional `{id,name}[]`), `external_ids` (optional object).
+**Output (key fields):** `id`, `title`, `original_title`, `tagline` (optional), `overview` (optional), `status`, `release_date` (optional), `runtime_minutes` (optional), `genres` (`{id,name}[]`), `production_companies` (optional `{ id, name, logo_url?, origin_country? }[]`), `vote_average`, `vote_count`, `popularity`, `budget` (optional), `revenue` (optional), `homepage` (optional), `imdb_id` (optional), `us_certification` (optional — from `release_dates`), `poster_url`/`backdrop_url` (optional), `cast` (optional `{ id, name, character, order, profile_url? }[]`, top ~15), `crew_key` (optional `{ id, name, job, department, profile_url? }[]` — Director/Writer/Screenplay/Producer), `trailers` (optional `{ name, key, url, type, site }[]` — YouTube), `recommendations`/`similar` (optional summary-card arrays), `keywords` (optional `{id,name}[]`), `external_ids` (optional object).
 
 With credits requested, `cast` and `crew` page independently in TMDB order, up to 15 and 50 rows respectively. `cast_total` and `crew_total` cover every page. The tool returns `credits_page` and, when either list continues, `next_credits_page`. The resource uses the first page. Collection membership includes `id`, `name`, and an optional `poster_url`. An explicit `collection` append adds `parts`. A missing collection during that lookup raises `collection_not_found`.
 
@@ -309,7 +308,7 @@ errors: [
 
 **Input:** `series_id` (positive int — "TMDB TV series id; from tmdb_search_titles mode \"tv\"/\"multi\" or tmdb_discover_titles."), `language` (optional), `append` (array enum `['credits','videos','recommendations','similar','keywords','external_ids','content_ratings']`, default full set). `credits_page` defaults to 1. The `credits` option requests TMDB’s `aggregate_credits` for the entire series.
 
-**Output (key fields):** `id`, `name`, `original_name`, `tagline` (optional), `overview` (optional), `status`, `first_air_date`/`last_air_date` (optional), `number_of_seasons`, `number_of_episodes`, `episode_run_time` (optional number[]), `genres`, `vote_average`, `vote_count`, `popularity`, `homepage` (optional), `in_production` (bool), `type` (optional), `us_content_rating` (optional — from `content_ratings`), `poster_url`/`backdrop_url` (optional), `created_by` (optional `{ id, name, profile_url? }[]`), `networks` (optional `{ id, name, logo_url?, origin_country }[]`), `seasons` (`{ season_number, name, episode_count, air_date?, overview?, poster_url? }[]` — "Pass season_number to tmdb_get_season for the episode list."), `last_episode_to_air`/`next_episode_to_air` (optional episode summaries), `cast`/`crew_key`/`trailers`/`recommendations`/`similar`/`keywords`/`external_ids` (optional, as in `get_movie`).
+**Output (key fields):** `id`, `name`, `original_name`, `tagline` (optional), `overview` (optional), `status`, `first_air_date`/`last_air_date` (optional), `number_of_seasons`, `number_of_episodes`, `episode_run_time` (optional number[]), `genres`, `vote_average`, `vote_count`, `popularity`, `homepage` (optional), `in_production` (bool), `type` (optional), `us_content_rating` (optional — from `content_ratings`), `poster_url`/`backdrop_url` (optional), `created_by` (optional `{ id, name, profile_url? }[]`), `networks` and `production_companies` (separate optional `{ id, name, logo_url?, origin_country? }[]` arrays), `seasons` (`{ season_number, name, episode_count, air_date?, overview?, poster_url? }[]` — "Pass season_number to tmdb_get_season for the episode list."), `last_episode_to_air`/`next_episode_to_air` (optional episode summaries), `cast`/`crew_key`/`trailers`/`recommendations`/`similar`/`keywords`/`external_ids` (optional, as in `get_movie`).
 
 Cast `roles` and crew `jobs` preserve TMDB’s groupings and episode counts. `cast`, `crew`, and their totals follow movie detail paging. The TV resource returns the first page.
 
@@ -373,77 +372,24 @@ errors: [
 
 ### `tmdb_discover_titles`
 
-**Purpose:** the power-query. Filtered, sorted discovery across movies or tv.
+[The tool definition](../src/mcp-server/tools/definitions/tmdb-discover-titles.tool.ts) declares the filters and their bounds. Different filters apply together.
 
-**Input:**
-```ts
-z.object({
-  media_type: z.enum(['movie', 'tv'])
-    .describe('Discover movies or TV shows. Determines the endpoint and which genre vocabulary applies.'),
-  sort_by: z.enum([
-    'popularity.desc','popularity.asc',
-    'revenue.desc','revenue.asc',
-    'primary_release_date.desc','primary_release_date.asc',
-    'vote_average.desc','vote_average.asc',
-    'vote_count.desc','vote_count.asc',
-  ]).default('popularity.desc')
-    .describe('Sort by popularity, vote average/count, movie revenue, or release date. TV primary_release_date.asc/desc maps to first_air_date.asc/desc; TV revenue sorts use popularity.desc with a notice. Future releases remain eligible unless release_date_lte is supplied.'),
-  with_genres: z.array(z.number().int()).optional()
-    .describe('Genre ids to require (AND — comma-joined in the API call). Genre ids differ between movie and tv — the names appear in any movie/show result\'s genres[], and the full map is applied server-side to label results. Combine multiple to narrow (e.g. Action + Comedy).'),
-  without_genres: z.array(z.number().int()).optional()
-    .describe('Genre ids to exclude (AND — comma-joined in the API call).'),
-  year: z.number().int().min(1850).max(2100).optional()
-    .describe('Exact primary-release year (movie) / first-air year (tv). For a range, use release_date_gte/lte instead.'),
-  release_date_gte: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Earliest release date, inclusive (YYYY-MM-DD).')]).optional()
-    .describe('Earliest release/first-air date, inclusive (YYYY-MM-DD). Pair with release_date_lte for a window.'),
-  release_date_lte: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Latest release date, inclusive (YYYY-MM-DD).')]).optional()
-    .describe('Latest release/first-air date, inclusive (YYYY-MM-DD).'),
-  vote_average_gte: z.number().min(0).max(10).optional()
-    .describe('Minimum average rating (0–10). Use with vote_count_gte so a 10.0 from 3 votes does not dominate.'),
-  vote_average_lte: z.number().min(0).max(10).optional()
-    .describe('Maximum average rating (0–10).'),
-  vote_count_gte: z.number().int().min(0).optional()
-    .describe('Minimum number of votes. The single most useful quality gate — set ~100–1000 to exclude obscure or unrated titles when sorting by vote_average.'),
-  with_cast: z.array(z.number().int()).optional()
-    .describe('Person ids that must appear in the cast (movie only on TMDB; silently ignored for tv with a notice). Resolve names to ids with tmdb_search_titles mode "person". Multiple ids joined with pipe (OR) in the API call.'),
-  with_crew: z.array(z.number().int()).optional()
-    .describe('Person ids that must appear in the crew (movie only on TMDB). Useful for "movies directed by X" — director, writer, and other crew roles. Resolve names to ids with tmdb_search_titles mode "person". Multiple ids joined with pipe (OR) in the API call.'),
-  with_networks: z.array(z.number().int()).optional()
-    .describe('TV network ids to require (tv only — silently ignored for movie with a notice). Filters to shows that aired on these networks. Network ids are not directly browseable via this server — refer to the TMDB network page or known ids (e.g. 213 = Netflix, 1024 = Amazon, 2739 = Disney+). Multiple ids joined with pipe (OR) in the API call.'),
-  with_original_language: z.string().optional()
-    .describe('ISO 639-1 original-language code (e.g. "ja" for originally-Japanese titles). Distinct from the response language.'),
-  runtime_gte: z.number().int().min(0).optional()
-    .describe('Minimum runtime in minutes.'),
-  runtime_lte: z.number().int().min(0).optional()
-    .describe('Maximum runtime in minutes.'),
-  with_watch_providers: z.array(z.number().int()).optional()
-    .describe('Streaming provider ids to require. MUST be paired with watch_region — provider availability is region-specific. Provider ids come from tmdb_get_watch_providers results. Multiple ids joined with pipe (OR) in the API call.'),
-  watch_region: z.union([z.literal(''), z.string().regex(/^[A-Z]{2}$/).describe('ISO 3166-1 country code (uppercase).')]).optional()
-    .describe('Country for with_watch_providers, ISO 3166-1 alpha-2 (e.g. "US"). Required when with_watch_providers is set.'),
-  include_adult: z.boolean().default(false)
-    .describe('Include adult-content results. Default false.'),
-  page: z.number().int().min(1).max(500).default(1)
-    .describe('Result page (20 per page).'),
-})
-```
+| Filter | ID source and matching |
+|:--|:--|
+| `with_genres` and `without_genres` | Names or IDs for the selected media type. Commas require all listed genres or exclude each listed genre. |
+| `with_keywords` | Movie or TV `keywords[].id` from the keywords append. |
+| `with_companies` | Movie or TV `production_companies[].id` from the base record, even with an empty append list. |
+| `with_cast` and `with_crew` | Person IDs for movies. Crew membership alone cannot establish a specific job. |
+| `with_networks` | TV `networks[].id`. Network and company IDs occupy separate namespaces. |
+| `with_watch_providers` | Names or provider IDs for an explicit `watch_region`. Resolve names against the catalog for that country and media type. An ID-only query skips the catalog request. |
 
-**Output:** `page`, `total_pages`, `total_results`, `results[]` of summary cards — `{ id, media_type, title, release_year?, overview?, vote_average, vote_count, genre_names, poster_url?, popularity }`. (`media_type` is set from the input `media_type` since discover endpoints are type-specific.)
+The service joins IDs within each non-genre filter with a pipe (OR). Name matching ignores surrounding whitespace and case. An exact provider name takes precedence over longer names. Multiple exact matches with distinct IDs require a choice. `resolved_ids` reports the genre and provider IDs. Original-language filters accept TMDB codes including `cn`, `xx`, `mo`, and `sh`, and pipe-separated alternatives such as `ja|en`.
 
-**Handler guards:** if `with_watch_providers` is set but `watch_region` is empty/absent → `ctx.fail('region_required', …)`. `with_cast` and `with_crew` are silently ignored for `media_type: 'tv'` with a `ctx.enrich.notice`. `with_networks` is silently ignored for `media_type: 'movie'` with a `ctx.enrich.notice`.
+**Region.** Check for a missing or empty region before provider lookup. The `region_required` recovery uses `getServerConfig().defaultRegion` as an example only. Normalize country codes to uppercase in discovery and availability.
 
-**API param mapping (service layer).** The Zod input schema uses snake_case field names, but TMDB's discover API requires **dot notation** for range params. The service translates `vote_count_gte` → `vote_count.gte`, `vote_average_gte/lte` → `vote_average.gte/lte`, `runtime_gte/lte` → `with_runtime.gte/lte`. Date bounds map to `primary_release_date.gte/lte` for movies and `first_air_date.gte/lte` for TV. Using underscore variants silently returns unfiltered results. `with_genres`, `without_genres` are joined with `,` (AND). `with_cast`, `with_crew`, `with_networks`, `with_watch_providers` are joined with `|` (OR).
+**Ranges and sorts.** Translate `vote_count_gte` to `vote_count.gte`, `vote_average_gte/lte` to `vote_average.gte/lte`, and `runtime_gte/lte` to `with_runtime.gte/lte`. Map `year` to `primary_release_year` for movies and `first_air_date_year` for TV. Date bounds use `primary_release_date.gte/lte` for movies and `first_air_date.gte/lte` for TV. TV release-date sorts use first-air dates and TV revenue sorts fall back to descending popularity. Future releases remain eligible without an explicit upper date bound.
 
-**Errors:**
-```ts
-errors: [
-  { reason: 'region_required', code: JsonRpcErrorCode.ValidationError,
-    when: 'with_watch_providers is set without a watch_region',
-    recovery: 'Provide watch_region (ISO 3166-1, e.g. "US") — streaming availability is region-specific and cannot be queried globally.' },
-]
-```
-Empty `results[]` → `ctx.enrich.notice` echoing the active filters and suggesting which to relax (commonly: lower `vote_count_gte`, widen the date range, drop a genre).
-
-The missing-region handler replaces the static recovery example with `getServerConfig().defaultRegion` at call time. This setting never supplies an availability query region. Empty search/discovery/trending text includes the returned `page` and `total_pages`, including zero total pages.
+**Output.** Return summary cards and [list pagination](#enrichment-plan). Compose notices for TV revenue sorting, movie-only cast and crew, TV-only networks and pagination.
 
 ### `tmdb_get_trending`
 
@@ -465,7 +411,7 @@ z.object({
 
 **Output:** `page`, `total_pages`, `total_results`, `results[]` of mixed summary cards (same shape as `tmdb_search_titles` results — `id`, `media_type`, `title`, `release_year?`, `overview?`, `vote_average?`, `genre_names?`, `poster_url?`/`profile_url?`).
 
-**Errors:** none declared beyond baseline.
+**Errors.** Apply the [list pagination rules](#enrichment-plan), including `incomplete_page`.
 
 ### `tmdb_get_watch_providers`
 
@@ -478,8 +424,8 @@ z.object({
     .describe('Whether the id is a movie or a TV show.'),
   id: z.number().int().positive()
     .describe('TMDB movie or TV id (matching media_type), from tmdb_search_titles or tmdb_discover_titles.'),
-  watch_region: z.string().regex(/^[A-Z]{2}$/)
-    .describe('ISO 3166-1 alpha-2 country code, uppercase (e.g. "US", "GB", "DE"). REQUIRED — streaming availability is region-specific (JustWatch); there is no global answer.'),
+  watch_region: z.string().regex(/^[A-Za-z]{2}$/)
+    .describe('Required two-letter country code. The server normalizes the code to uppercase.'),
 })
 ```
 
@@ -519,7 +465,7 @@ errors: [
     recovery: 'Verify the id and that media_type matches it (a movie id is not a tv id) via tmdb_search_titles.' },
 ]
 ```
-A 200 with no providers for the region is **not** an error — it's an empty-but-valid result (a real "not available to stream here" answer); the notice explains it.
+An empty regional list says only that TMDB returned no listings there. Query a reported alternative region separately.
 
 ---
 
@@ -541,7 +487,7 @@ Each step is independently testable against real API responses, including a spar
 
 ## Known Limitations
 
-- **Genre ids are namespace-split.** Movie and TV genre vocabularies differ (same name can have different ids; some genres exist in only one). `with_genres` on `tmdb_discover_titles` takes ids; the server labels result genres from the correct cached map per `media_type`, but the agent supplying ids must use the right namespace. (A future `tmdb_list_genres` tool could expose the maps if this proves a friction point — deferred; the maps already surface as names in every result.)
+- **Genre names depend on media type.** Resolve against the startup lists. TMDB also returns History (36) and Romance (10749) on TV records and honors those filters despite omitting them from the TV genre list.
 - **Watch providers ≠ deep links.** TMDB/JustWatch returns provider presence + a TMDB link, *not* a play URL. The `link` field is the supported path to deep links. Availability is per-region and changes frequently; there is no global view.
 - **`with_cast`/`with_crew` are movie-only; `with_networks` is TV-only.** TMDB discover silently ignores `with_cast`/`with_crew` for tv and `with_networks` for movie. The tool accepts these params for both `media_type` values but no-ops the inapplicable ones with a `ctx.enrich.notice`.
 - **No user/account/rating/list operations.** Those require a user session (write-capable, OAuth-like). Out of scope for a read-only catalog server.
@@ -573,6 +519,7 @@ Each step is independently testable against real API responses, including a spar
 | `GET /tv/{id}/season/{n}?language=` | Season episode list |
 | `GET /person/{id}?append_to_response=combined_credits,external_ids&language=` | Person detail + filmography |
 | `GET /discover/{movie,tv}?sort_by=&with_genres=&vote_count.gte=&…` | Filtered discovery |
+| `GET /watch/providers/{movie,tv}?watch_region=` | Regional provider names and IDs |
 | `GET /trending/{all,movie,tv,person}/{day,week}?language=&page=` | Trending |
 | `GET /{movie,tv}/{id}?append_to_response=watch/providers&language=` | Localized identity and region-keyed streaming availability |
 | `GET /collection/{id}?language=` | Localized franchise parts requested by the movie tool |
@@ -583,7 +530,7 @@ Each step is independently testable against real API responses, including a spar
 `page` query param (1-indexed); 20 results/page; response carries `page`, `total_pages`, `total_results`. Max page 500 (TMDB hard cap).
 
 ### Rate limit
-~50 req/sec (per TMDB). Effectively a non-constraint for conversational use; `withRetry` covers transient 429s. No aggressive caching beyond the startup config/genre cache.
+`withRetry` handles transient 429s. Cache provider catalogs separately by media type and country because even identical names can refer to different IDs.
 
 ### Error envelope
 Non-200 responses carry `{ "success": false, "status_code": <int>, "status_message": "<text>" }`. 404 → `NotFound`; 401 → bad/expired token (config/auth error — check `TMDB_API_KEY`); 422 → `InvalidParams`; 429 → `RateLimited` (honor `Retry-After`); 5xx → `ServiceUnavailable`. `httpErrorFromResponse` maps these. A 200 with an empty `results[]` is a valid empty result, not an error.
@@ -608,9 +555,9 @@ Non-200 responses carry `{ "success": false, "status_code": <int>, "status_messa
 | **`vote_count_gte` called out in prose as the quality gate** | The most common discover mistake is sorting by `vote_average.desc` and getting 10.0-from-2-votes noise. The parameter description names the fix explicitly so the agent reaches for it. |
 | **Discover range params use dot notation in the API call, not snake_case** | TMDB's discover API uses `vote_count.gte`, `vote_average.gte`, `release_date.gte`, `with_runtime.gte` (dot notation). Using underscore variants (e.g. `vote_count_gte`) silently returns unfiltered results — verified live. The Zod input schema uses snake_case field names for JSON-Schema compatibility; the service layer translates them to the API's dot form. |
 | **`with_cast`/`with_crew`/`with_networks` added to `tmdb_discover_titles`** | `with_crew` enables "movies directed by X" queries (director, writer, other crew). `with_networks` enables "TV shows on Netflix" queries. Both are real TMDB discover params confirmed live. `with_cast`/`with_crew` are movie-only; `with_networks` is TV-only — the tool accepts all params for both `media_type` values and no-ops inapplicable ones with a `ctx.enrich.notice`. Multi-value arrays are joined with `|` (OR) per TMDB semantics. |
-| **`with_genres` array joined with `,` (AND); cast/crew/network/provider arrays joined with `|` (OR)** | TMDB discover uses comma for genre intersection (require all listed genres) and pipe for person/network/provider union (match any listed). Both tested live. The service layer performs this serialization. |
+| **Require all included genres and match any ID within other filters** | TMDB uses comma for genre intersection and pipe for union. Keep network, company and provider IDs in separate parameters. |
 | **Region required (not defaulted) on `tmdb_get_watch_providers` and on discover's `with_watch_providers`** | "Where can I watch X" has no global answer. A silent default region would produce confidently-wrong availability for users elsewhere. The contract makes region a conscious choice; `region_required` is a typed error on discover. |
-| **Empty results / empty provider region are valid responses, not errors** | "No titles matched" and "not streamable in this region" are real answers an agent must act on. They return normally with an `enrich.notice`, not a thrown error — a 404-style failure would hide the actual signal. |
+| **Keep empty pages and missing listings distinct** | A past-end page can have positive totals. Missing regional listings establish only what TMDB reports. |
 | **Truncation fields optional; `totalCount` required via `ctx.enrich.total`** | TMDB pages at 20; list tools return the page as-is and disclose pagination via `totalCount` + `page`/`total_pages`. They don't slice a larger fetched set, so `truncated`/`shown`/`cap` are rarely populated — declaring them required would throw -32007 on every non-truncated result (the framework only writes them on an actual cap hit). |
 | **Attribution in every tool's `enrichment`, not just the README** | TMDB's terms require the attribution string. Putting it in `enrichment.attribution` guarantees it reaches both client surfaces (`structuredContent` + `content[]`) on every call, satisfying the requirement programmatically rather than relying on the README a client may never read. |
 | **Resources for movie/tv/person, mirroring the detail tools** | These three have stable integer ids and are worth injecting as context. Seasons are intermediate (reached from a show), discover/trending/search are query paths not addressable entities — no resources for them. All resource data is fully reachable via tools (tool-only clients lose nothing). |
@@ -659,7 +606,7 @@ Independent design review against the live TMDB v3 API and the `design-mcp-serve
 
 ### What was not added (deliberate non-paddings)
 
-- `tmdb_list_genres` — the genre maps are already surfaced as resolved names on every result; the Known Limitations note covers this. Not adding until a real use case appears.
+- `tmdb_list_genres` — discovery resolves genre names directly, so a separate lookup is unnecessary.
 - Season-level `crew` from the credits append — the key crew (writers, directors) is per-episode in the episode object's own `crew` array. Season-level credits cast is a small supplemental set. Noted in the review note but not added as separate output fields — implementation can decide how to surface both.
 - `/person/{id}` filmography `known_for` credits in `tmdb_get_person` — `combined_credits` already covers the full filmography. The `known_for` field on the root person is a small TMDB-curated set, not needed alongside `cast_credits`/`crew_credits`.
 

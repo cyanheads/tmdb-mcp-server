@@ -4,7 +4,7 @@ description: Resolve movie, TV, and person identities with tmdb_* tools, build r
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.1"
+  version: "1.2"
 ---
 
 ## Scope
@@ -15,14 +15,15 @@ TMDB supplies movie, TV, and person metadata and JustWatch-backed regional provi
 
 Keep each integer `id` with its `media_type`. tmdb_search_titles and tmdb_get_trending can return movies, TV shows, or people; tmdb_discover_titles, recommendations, and filmography entries identify titles. Cast/crew `id` values identify people for tmdb_get_person. IMDb and other external IDs are cross-references, not TMDB lookup IDs.
 
-For discovery genre IDs, inspect `genres[].id` from tmdb_get_movie or tmdb_get_show; summary results expose genre names without their IDs. Movie and TV genre vocabularies differ. TV network IDs come from tmdb_get_show `networks[].id`; provider IDs come from tmdb_get_watch_providers `provider_id` records within its availability categories. Networks and watch providers are different identifiers even when their names match.
+Use `genre_names` on a summary card or `genres[].id` on movie and show detail for discovery. Check the media type first. A movie genre can have a different TV counterpart. Keep TV network IDs (`networks[].id`), production company IDs (`production_companies[].id`), and regional provider IDs (`provider_id` in availability categories) separate even when the names match.
 
 ## Gates
 
-- Resolve ambiguous titles or people using the returned year, entity kind, overview, and known-for titles before fetching detail. Search ranking alone does not establish identity; the search year filter only applies in movie or TV mode.
+- Resolve ambiguous titles or people using the returned year, entity kind, overview, and known-for titles before fetching detail. Search ranking alone does not establish identity. Only movie and TV searches use the year filter. A movie can match a regional release year that differs from its primary release year.
 - Before claiming a title is included with a subscription, check its regional `flatrate` list. Rental, purchase, ad-supported, and free listings are separate categories. Provider-filtered discovery alone does not prove subscription inclusion. Report an empty listing as no TMDB provider data for that region, rather than proof that no legal viewing option exists.
 - For a directing credit, check the person’s crew `job`, the movie’s paged `crew`, or the show’s grouped crew `jobs`. `crew_key` is a curated preview. To identify who directed a particular episode, inspect that episode’s `crew` in tmdb_get_season. Follow `next_credits_page` until it disappears before ruling out a credit. Cast and crew can finish on different pages.
-- Read notices before presenting filtered discovery as satisfying every criterion: TV ignores cast/crew filters and revenue sorting; movies ignore network filters. Multiple people, networks, or providers match any listed ID, while required genres match all listed IDs.
+- Read notices before applying every criterion to a shortlist. TV ignores cast and crew filters and falls back to popularity for revenue sorts. Movies ignore network filters. Required genres must all match. Within a cast, crew, network, provider, keyword, or company filter, any listed ID can match.
+- For a question about how many titles exist, check the reporting limit before quoting a count. Discovery’s 20,001 is a lower bound. At 10,000 in search or trending, the exact count may be higher. No list serves page 501. Narrow the query if the reported page count exceeds 500.
 - Follow tmdb_get_person `next_credits_page` until it is absent before calling the filmography complete. Cast and crew lists page independently; an empty cast page does not establish that crew credits are exhausted. The person resource returns only the first page; continue through the tool.
 
 ## Core chain
@@ -31,7 +32,9 @@ Resolve the entity with tmdb_search_titles, inspect the matching detail with tmd
 
 ## Workflows
 
-**A regional watchlist:** Resolve a known title and call tmdb_get_watch_providers in the user's country to obtain provider IDs. Use those IDs with tmdb_discover_titles to browse candidates, then check each shortlisted title with tmdb_get_watch_providers in the same country and verify the resolved title, year, and requested category. Use the returned TMDB/JustWatch link for viewing destinations rather than constructing provider deep links.
+**A regional watchlist.** Start with a provider name and the user's country in tmdb_discover_titles. Use an exact regional name or disambiguate with an ID. A provider can have different IDs in different countries. A numeric string is always an ID. For a service named “5” or “10”, look up its `provider_id` on a known title in that country. Check each shortlisted title with tmdb_get_watch_providers in the same country and verify the title, year, and requested category. Use the returned TMDB/JustWatch link for viewing destinations.
+
+**More like a particular title.** Fetch the movie or show with the `keywords` append. Pick a relevant `keywords[].id` for a subject or a `production_companies[].id` for a studio. Use `with_keywords` and `with_companies` together to require both. For a specific studio, verify the credit on the seed title first. A distributor can differ from the production company.
 
 **A director's work:** Resolve the person, fetch tmdb_get_person, and follow its continuation while preserving the chosen language. Select crew credits whose job is Director, retain the title's media type, and fetch the matching movie/show detail for the user's additional criteria. For TV participation, use the person's credits rather than discovery's movie-only crew filter.
 

@@ -38,6 +38,98 @@ afterEach(() => {
 
 describe('tmdbDiscoverTitles', () => {
   it.each([
+    [tmdbSearchTitles, { query: 'A', page: 9 }, '/search/multi'],
+    [tmdbDiscoverTitles, { media_type: 'movie', page: 9 }, '/discover/movie'],
+    [tmdbGetTrending, { page: 9 }, '/trending/all/week'],
+  ] as const)('distinguishes an empty page from zero matches on $2', async (tool, args, route) => {
+    for (const total_pages of [5, 9]) {
+      await initServiceForTools({
+        [route]: { page: 9, total_pages, total_results: total_pages * 20, results: [] },
+      });
+      const result = await runToolContract(tool, args);
+      expect(result.isError).not.toBe(true);
+      const text = JSON.stringify(result.content);
+      expect(text).toContain(`page 9/${total_pages}`);
+      for (const surface of [JSON.stringify(result.structuredContent), text]) {
+        expect(surface).toContain(total_pages === 5 ? 'ended at page 5' : 'empty page');
+        expect(surface).not.toMatch(
+          /No (?:titles matched|trending results|results)|different spelling/,
+        );
+      }
+    }
+  });
+
+  it.each([
+    [tmdbSearchTitles, { query: 'a' }, '/search/multi', 10000, 500, 'reporting limit'],
+    [tmdbGetTrending, {}, '/trending/all/week', 10000, 500, 'reporting limit'],
+    [tmdbDiscoverTitles, { media_type: 'movie' }, '/discover/movie', 20001, 1001, 'at least 20001'],
+    [tmdbDiscoverTitles, { media_type: 'tv' }, '/discover/tv', 15603, 781, 'pages 1–500'],
+  ] as const)(
+    'qualifies the $3 list boundary on $2',
+    async (tool, args, route, total_results, total_pages, hint) => {
+      await initServiceForTools({
+        [route]: {
+          page: 1,
+          total_results,
+          total_pages,
+          results: [{ id: 1, media_type: 'tv', name: 'Test' }],
+        },
+      });
+      const result = await runToolContract(tool, args);
+      expect(result.structuredContent).toMatchObject({
+        total_pages,
+        total_results,
+        totalCount: total_results,
+      });
+      for (const surface of [
+        JSON.stringify(result.structuredContent),
+        JSON.stringify(result.content),
+      ]) {
+        expect(surface).toContain(hint);
+        if (total_pages > 500) expect(surface).toContain('pages 1–500');
+        if (total_results !== 20001) expect(surface).not.toContain('at least');
+      }
+      expect(JSON.stringify(result.content)).not.toMatch(
+        /\*\*(10000|20001) (total|trending|results)/,
+      );
+    },
+  );
+
+  it.each([
+    [tmdbSearchTitles, { query: 'a', page: 500 }, '/search/multi', 9999],
+    [tmdbGetTrending, { page: 500 }, '/trending/all/week', 9981],
+    [tmdbDiscoverTitles, { media_type: 'movie', page: 500 }, '/discover/movie', 10000],
+  ] as const)(
+    'leaves ordinary last pages alone on $2',
+    async (tool, input, route, total_results) => {
+      await initServiceForTools({
+        [route]: {
+          page: 500,
+          total_pages: 500,
+          total_results,
+          results: [{ id: 5, title: 'Last', media_type: 'movie' }],
+        },
+      });
+      const result = await runToolContract(tool, input);
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).not.toHaveProperty('notice');
+      expect(JSON.stringify(result.content)).toContain('page 500/500');
+      expect(JSON.stringify(result.content)).not.toMatch(/at least|reporting limit/);
+    },
+  );
+
+  it('does not turn absent pagination or missing rows into a zero-match claim', async () => {
+    for (const partial of [{ results: [] }, { page: 1, total_pages: 1, total_results: 1 }]) {
+      await initServiceForTools({ '/discover/movie': partial });
+      const result = await runToolContract(tmdbDiscoverTitles, { media_type: 'movie' });
+      expect(result.isError).toBe(true);
+      for (const surface of [result.structuredContent, result.content]) {
+        expect(JSON.stringify(surface)).toContain('incomplete_page');
+      }
+    }
+  });
+
+  it.each([
     ['search', tmdbSearchTitles, { query: 'zzxqq', page: 3 }, '/search/multi', 'No results'],
     ['discover', tmdbDiscoverTitles, { media_type: 'tv', page: 3 }, '/discover/tv', 'No results'],
     ['trending', tmdbGetTrending, { page: 3 }, '/trending/all/week', 'No trending results'],
@@ -212,7 +304,9 @@ describe('tmdbDiscoverTitles', () => {
 
   it('forwards only caller-selected regions and allows no provider filter', async () => {
     vi.stubEnv('TMDB_DEFAULT_REGION', 'DE');
-    await initServiceForTools({ '/discover/movie': { results: [] } });
+    await initServiceForTools({
+      '/discover/movie': { page: 1, total_pages: 1, total_results: 0, results: [] },
+    });
     const fetch = vi.spyOn(await import('@cyanheads/mcp-ts-core/utils'), 'fetchWithTimeout');
     const explicit = await runToolContract(tmdbDiscoverTitles, {
       media_type: 'movie',

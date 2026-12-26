@@ -12,9 +12,12 @@ import {
   CrewMemberSchema,
   detailEnrichment,
   GenreSchema,
+  keywordsField,
+  productionCompaniesField,
   renderCast,
   renderCrew,
   renderGenres,
+  renderOrganizations,
   renderSummaryList,
   renderTitleCreditsPage,
   renderTrailer,
@@ -40,7 +43,7 @@ const APPEND_VALUES = [
 export const tmdbGetMovie = tool('tmdb_get_movie', {
   title: 'tmdb-mcp-server: get movie',
   description:
-    'Fetch movie detail by TMDB id, including synopsis, runtime, genres, release date, US certification, budget, revenue, ratings, trailers, images, recommendations, similar titles, keywords, and external ids. With credits appended, credits_page pages cast and crew independently in TMDB order, with totals and a continuation. Collection metadata is included for movies that belong to a collection. Append "collection" to also fetch its movies in release order. Use tmdb_get_watch_providers for streaming availability.',
+    'Fetch movie detail by TMDB id, including synopsis, runtime, genres, release date, US certification, budget, revenue, ratings, trailers, images, recommendations, similar titles, keywords, production companies, and external ids. With credits appended, credits_page pages cast and crew independently in TMDB order, with totals and a continuation. Collection metadata is included for movies that belong to a collection. Append "collection" to also fetch its movies in release order. Use tmdb_get_watch_providers for streaming availability.',
   annotations: { readOnlyHint: true, idempotentHint: true },
   input: z.object({
     movie_id: z
@@ -83,6 +86,7 @@ export const tmdbGetMovie = tool('tmdb_get_movie', {
       .describe('Primary release date (YYYY-MM-DD). Omitted when absent.'),
     runtime_minutes: z.number().optional().describe('Runtime in minutes. Omitted when absent.'),
     genres: z.array(GenreSchema).describe('Genres (full {id,name}).'),
+    production_companies: productionCompaniesField,
     vote_average: z.number().describe('Average rating, 0–10.'),
     vote_count: z.number().describe('Number of votes.'),
     popularity: z.number().describe('TMDB popularity score.'),
@@ -126,10 +130,7 @@ export const tmdbGetMovie = tool('tmdb_get_movie', {
       .array(SummaryItemSchema)
       .optional()
       .describe('Similar titles. Present when requested.'),
-    keywords: z
-      .array(GenreSchema)
-      .optional()
-      .describe('Keyword tags. Present when keywords requested.'),
+    keywords: keywordsField,
     external_ids: z
       .record(z.string(), z.string())
       .optional()
@@ -215,6 +216,7 @@ export const tmdbGetMovie = tool('tmdb_get_movie', {
     if (m.overview) lines.push(`\n${escapeMarkdownInline(m.overview)}`);
     if (m.poster_url) lines.push(markdownImage('poster', m.poster_url));
     if (m.backdrop_url) lines.push(markdownImage('backdrop', m.backdrop_url));
+    lines.push(...renderOrganizations('Production companies', m.production_companies));
     lines.push(...renderTitleCreditsPage(m));
     if (m.cast) {
       lines.push(

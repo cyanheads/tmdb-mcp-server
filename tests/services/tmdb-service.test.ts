@@ -519,7 +519,9 @@ describe('TmdbService.discover (dot-notation translation)', () => {
     ['revenue.asc', 'popularity.desc'],
     ['revenue.desc', 'popularity.desc'],
   ])('maps TV sort %s to %s', async (sort_by, expected) => {
-    const svc = await initService({ '/discover/tv': { results: [] } });
+    const svc = await initService({
+      '/discover/tv': { page: 1, total_pages: 1, total_results: 0, results: [] },
+    });
     const fetch = vi.spyOn(await import('@cyanheads/mcp-ts-core/utils'), 'fetchWithTimeout');
     await svc.discover({ media_type: 'tv', sort_by, page: 1, include_adult: false }, ctx);
     const qs = new URL(String(fetch.mock.calls.at(-1)?.[0])).searchParams;
@@ -544,7 +546,9 @@ describe('TmdbService.discover (dot-notation translation)', () => {
   it.each(['primary_release_date.asc', 'primary_release_date.desc', 'revenue.asc', 'revenue.desc'])(
     'preserves movie sort %s without inventing date bounds',
     async (sort_by) => {
-      const svc = await initService({ '/discover/movie': { results: [] } });
+      const svc = await initService({
+        '/discover/movie': { page: 1, total_pages: 1, total_results: 0, results: [] },
+      });
       const fetch = vi.spyOn(await import('@cyanheads/mcp-ts-core/utils'), 'fetchWithTimeout');
       await svc.discover({ media_type: 'movie', sort_by, page: 1, include_adult: false }, ctx);
       const qs = new URL(String(fetch.mock.calls.at(-1)?.[0])).searchParams;

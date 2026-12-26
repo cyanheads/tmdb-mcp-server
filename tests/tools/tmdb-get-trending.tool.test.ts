@@ -47,7 +47,7 @@ describe('tmdbGetTrending', () => {
         ],
       },
     });
-    const ctx = createMockContext();
+    const ctx = createMockContext({ errors: tmdbGetTrending.errors });
     const input = tmdbGetTrending.input.parse({});
     const result = await tmdbGetTrending.handler(input, ctx);
 
@@ -72,7 +72,7 @@ describe('tmdbGetTrending', () => {
         results: [{ id: 1, title: 'Today' }],
       },
     });
-    const ctx = createMockContext();
+    const ctx = createMockContext({ errors: tmdbGetTrending.errors });
     const input = tmdbGetTrending.input.parse({ media_type: 'movie', time_window: 'day' });
     const result = await tmdbGetTrending.handler(input, ctx);
     expect(result.results[0]).toMatchObject({ id: 1, media_type: 'movie' });

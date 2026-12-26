@@ -27,11 +27,6 @@ export interface RawConfiguration {
   };
 }
 
-/** Raw `/genre/{movie,tv}/list` response. */
-export interface RawGenreList {
-  genres?: Array<{ id: number; name: string }>;
-}
-
 /* ─────────────────────────── Raw building blocks ───────────────────────── */
 
 export interface RawGenre {
@@ -123,6 +118,7 @@ export interface RawMovie {
   overview?: string;
   popularity?: number;
   poster_path?: string | null;
+  production_companies?: RawOrganization[] | null;
   recommendations?: { results?: RawSummaryItem[] };
   release_date?: string;
   release_dates?: {
@@ -170,7 +166,8 @@ export interface RawSeasonSummary {
   season_number?: number;
 }
 
-export interface RawNetwork {
+/** TMDB networks and production companies share a shape but have separate ID spaces. */
+export interface RawOrganization {
   id: number;
   logo_path?: string | null;
   name?: string;
@@ -195,7 +192,7 @@ export interface RawShow {
   last_air_date?: string;
   last_episode_to_air?: RawEpisodeSummary | null;
   name?: string;
-  networks?: RawNetwork[];
+  networks?: RawOrganization[];
   next_episode_to_air?: RawEpisodeSummary | null;
   number_of_episodes?: number;
   number_of_seasons?: number;
@@ -203,6 +200,7 @@ export interface RawShow {
   overview?: string;
   popularity?: number;
   poster_path?: string | null;
+  production_companies?: RawOrganization[] | null;
   recommendations?: { results?: RawSummaryItem[] };
   seasons?: RawSeasonSummary[];
   similar?: { results?: RawSummaryItem[] };
@@ -404,6 +402,7 @@ export interface MovieDetail extends Partial<TitleCredits> {
   overview?: string;
   popularity: number;
   poster_url?: string;
+  production_companies?: Organization[];
   recommendations?: SummaryItem[];
   release_date?: string;
   revenue?: number;
@@ -438,7 +437,8 @@ export interface SeasonSummary {
   season_number: number;
 }
 
-export interface Network {
+/** A network or production company with an absolute logo URL when available. */
+export interface Organization {
   id: number;
   logo_url?: string;
   name: string;
@@ -459,7 +459,7 @@ export interface ShowDetail extends Partial<TitleCredits> {
   last_air_date?: string;
   last_episode_to_air?: EpisodeSummary;
   name: string;
-  networks?: Network[];
+  networks?: Organization[];
   next_episode_to_air?: EpisodeSummary;
   number_of_episodes: number;
   number_of_seasons: number;
@@ -467,6 +467,7 @@ export interface ShowDetail extends Partial<TitleCredits> {
   overview?: string;
   popularity: number;
   poster_url?: string;
+  production_companies?: Organization[];
   recommendations?: SummaryItem[];
   seasons: SeasonSummary[];
   similar?: SummaryItem[];

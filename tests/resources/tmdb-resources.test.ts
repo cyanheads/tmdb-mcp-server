@@ -44,6 +44,7 @@ describe('tmdb resources', () => {
         vote_count: 1,
         popularity: 1,
         belongs_to_collection: { id: 87359, name: 'Collection' },
+        production_companies: [{ id: 508, name: 'Regency Enterprises', logo_path: null }],
         credits: {
           cast: Array.from({ length: 16 }, (_, index) => ({
             id: index + 1,
@@ -67,6 +68,9 @@ describe('tmdb resources', () => {
       crew: [{ id: 200, name: 'Editor', job: 'Editor' }],
     });
     expect(movie).toHaveProperty('collection', { id: 87359, name: 'Collection' });
+    expect(movie).toHaveProperty('production_companies', [
+      { id: 508, name: 'Regency Enterprises' },
+    ]);
     expect(movie).not.toHaveProperty('credits_page');
     expect(movie).not.toHaveProperty('next_credits_page');
   });
@@ -82,6 +86,9 @@ describe('tmdb resources', () => {
         popularity: 1,
         number_of_seasons: 5,
         number_of_episodes: 62,
+        production_companies: [
+          { id: 11073, name: 'Sony Pictures Television', logo_path: '/sony.png' },
+        ],
         seasons: [],
         aggregate_credits: {
           cast: [
@@ -103,6 +110,13 @@ describe('tmdb resources', () => {
     const params = tmdbTvResource.params!.parse({ series_id: '1396' });
     const show = await tmdbTvResource.handler(params, ctx);
     expect(show).toMatchObject({ id: 1396, name: 'Breaking Bad' });
+    expect(show).toHaveProperty('production_companies', [
+      {
+        id: 11073,
+        name: 'Sony Pictures Television',
+        logo_url: 'https://image.tmdb.org/t/p/w92/sony.png',
+      },
+    ]);
     expect(show).toMatchObject({
       cast_total: 1,
       crew_total: 0,

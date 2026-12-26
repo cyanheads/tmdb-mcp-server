@@ -1,7 +1,7 @@
 /**
  * @fileoverview tmdb_discover_titles — the power-query. Filtered, sorted discovery
  * across movies or TV. Range/filter params translate to TMDB's dot notation in the
- * service layer; arrays join with ',' (AND, genres) or '|' (OR, cast/crew/network/provider).
+ * service layer. Genres intersect, while other ID filters match any listed ID.
  * @module mcp-server/tools/definitions/tmdb-discover-titles.tool
  */
 
@@ -11,11 +11,18 @@ import { getServerConfig } from '@/config/server-config.js';
 import { type DiscoverParams, getTmdbService } from '@/services/tmdb/tmdb-service.js';
 import {
   listEnrichment,
-  noticeTrailer,
-  renderSummaryItem,
   SummaryItemSchema,
   TMDB_ATTRIBUTION,
+  WatchRegionSchema,
 } from './_shared.js';
+import {
+  formatListPage,
+  incompletePage,
+  listPage,
+  listTrailer,
+  pageFields,
+  pageNotices,
+} from './list-page.js';
 
 const dateField = (label: string) =>
   z
@@ -28,10 +35,21 @@ const dateField = (label: string) =>
     ])
     .optional();
 
+const namesOrIds = z
+  .array(
+    z
+      .union([
+        z.number().int().describe('TMDB id.'),
+        z.string().trim().min(1).describe('Exact name or numeric id.'),
+      ])
+      .describe('A name or id for this filter.'),
+  )
+  .optional();
+
 export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
   title: 'tmdb-mcp-server: discover titles',
   description:
-    'Filtered, sorted discovery across movies or TV — the power-query entry point. Filter by genre(s), release-year or date range, vote range, vote-count floor, cast/crew (movie), network (tv), watch providers + region, original language, and runtime; sort by popularity, revenue, vote average, vote count, or release date. Genre ids and person/network ids come from search results and other tools. Pair vote_average sorting with vote_count_gte to avoid tiny-sample outliers.',
+    'Discover movies or TV by genre, keyword, production company, year or date range, votes, cast or crew (movie), network (tv), watch providers and region, original language, and runtime. Mix exact genre and provider names with ids. Names ignore case and surrounding spaces. Read resolved_ids to reuse the filters. Sort by popularity, revenue, vote average, vote count, or release date. Pair vote_average sorting with vote_count_gte to avoid tiny-sample outliers.',
   annotations: { readOnlyHint: true, openWorldHint: true },
   input: z.object({
     media_type: z
@@ -56,16 +74,12 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
       .describe(
         'Sort order. "popularity.desc" (default) for broadly relevant titles; "vote_average.desc" for highest rated (pair with vote_count_gte); "revenue.desc" for movie box office. For tv, primary_release_date.asc/desc maps to first-air-date order; revenue sorts use popularity.desc with a notice. Future releases remain eligible; set release_date_lte to exclude them.',
       ),
-    with_genres: z
-      .array(z.number().int())
-      .optional()
-      .describe(
-        "Genre ids to require (AND — all listed genres must match). Genre ids differ between movie and tv; names appear in any result's genres[]. Combine multiple to narrow (e.g. Action + Comedy).",
-      ),
-    without_genres: z
-      .array(z.number().int())
-      .optional()
-      .describe('Genre ids to exclude (AND — all listed genres are excluded).'),
+    with_genres: namesOrIds.describe(
+      'Require all genres (AND). Mix names from genre_names in search results with genres[].id from tmdb_get_movie or tmdb_get_show for the same media type (e.g. ["Action", 35] for movies). Numeric strings are ids.',
+    ),
+    without_genres: namesOrIds.describe(
+      'Exclude each listed genre. Accepts the same genre names and ids as with_genres.',
+    ),
     year: z
       .number()
       .int()
@@ -103,6 +117,18 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
       .describe(
         'Minimum number of votes. The single most useful quality gate — set ~100–1000 to exclude obscure or unrated titles when sorting by vote_average.',
       ),
+    with_keywords: z
+      .array(z.number().int().positive())
+      .optional()
+      .describe(
+        'Match any keyword id (OR) from tmdb_get_movie or tmdb_get_show keywords[].id. Include keywords in append on the detail call.',
+      ),
+    with_companies: z
+      .array(z.number().int().positive())
+      .optional()
+      .describe(
+        'Match any production company id (OR) from tmdb_get_movie or tmdb_get_show production_companies[].id. TV network ids belong in with_networks.',
+      ),
     with_cast: z
       .array(z.number().int())
       .optional()
@@ -113,55 +139,101 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
       .array(z.number().int())
       .optional()
       .describe(
-        'Person ids that must appear in the crew (movie only; silently ignored for tv with a notice). Useful for "movies directed by X". Resolve names to ids with tmdb_search_titles mode "person". Multiple ids match any (OR).',
+        'Match any movie crew member (OR). Resolve ids with tmdb_search_titles mode "person". For a director, verify the job in the credits. Ignored for TV with a notice.',
       ),
     with_networks: z
       .array(z.number().int())
       .optional()
       .describe(
-        'TV network ids to require (tv only; silently ignored for movie with a notice). Filters to shows that aired on these networks. Known ids: 213 = Netflix, 1024 = Amazon, 2739 = Disney+. Multiple ids match any (OR).',
+        'Match any TV network id (OR) from tmdb_get_show networks[].id, e.g. 213 for Netflix, 1024 for Prime Video, or 2739 for Disney+. Ignored for movies with a notice.',
       ),
     with_original_language: z
       .string()
       .optional()
       .describe(
-        'ISO 639-1 original-language code (e.g. "ja" for originally-Japanese titles). Distinct from the response language.',
+        'TMDB original-language code (e.g. "ja" for Japanese) or pipe-separated codes for any (e.g. "ja|en"). Distinct from the response language.',
       ),
     runtime_gte: z.number().int().min(0).optional().describe('Minimum runtime in minutes.'),
     runtime_lte: z.number().int().min(0).optional().describe('Maximum runtime in minutes.'),
-    with_watch_providers: z
-      .array(z.number().int())
-      .optional()
-      .describe(
-        'Streaming provider ids to require. MUST be paired with watch_region — provider availability is region-specific. Provider ids come from tmdb_get_watch_providers results. Multiple ids match any (OR).',
-      ),
+    with_watch_providers: namesOrIds.describe(
+      'Match any streaming provider (OR). Requires watch_region. Mix exact regional names with provider_id values from tmdb_get_watch_providers. Numeric strings are ids. For a numeric provider name, use its provider_id.',
+    ),
     watch_region: z
       .union([
-        z.literal(''),
-        z
-          .string()
-          .regex(/^[A-Z]{2}$/)
-          .describe('ISO 3166-1 country code (uppercase).'),
+        WatchRegionSchema,
+        z.string().trim().length(0).describe('Blank means no region selected.'),
       ])
       .optional()
       .describe(
-        'Country for with_watch_providers, ISO 3166-1 alpha-2 (e.g. "US"). Required when with_watch_providers is set.',
+        'Country for with_watch_providers, ISO 3166-1 alpha-2, case-insensitive (e.g. "US"). Required for nonempty provider filters.',
       ),
     include_adult: z
       .boolean()
       .default(false)
       .describe('Include adult-content results. Default false.'),
-    page: z.number().int().min(1).max(500).default(1).describe('Result page (20 per page).'),
+    page: listPage,
   }),
   output: z.object({
-    page: z.number().describe('Current page (1-indexed).'),
-    total_pages: z.number().describe('Total pages available.'),
-    total_results: z.number().describe('Total matching results across all pages.'),
+    ...pageFields,
+    resolved_ids: z
+      .object({
+        with_genres: z
+          .array(z.number().int())
+          .optional()
+          .describe('Required genre ids in input order.'),
+        without_genres: z
+          .array(z.number().int())
+          .optional()
+          .describe('Excluded genre ids in input order.'),
+        with_watch_providers: z
+          .array(z.number().int())
+          .optional()
+          .describe('Watch provider ids in input order.'),
+      })
+      .optional()
+      .describe('Ids used for nonempty genre and provider filters.'),
     results: z.array(SummaryItemSchema).describe('Matching summary cards (up to 20 per page).'),
   }),
   enrichment: listEnrichment,
-  enrichmentTrailer: noticeTrailer,
+  enrichmentTrailer: listTrailer,
   errors: [
+    incompletePage,
+    {
+      reason: 'unknown_genre',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'A genre name or id does not match the requested media type.',
+      recovery: 'Choose a genre name or id for the selected media type.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'invalid_original_language',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'with_original_language contains an unsupported code or combines alternatives incorrectly.',
+      recovery: 'Use TMDB codes such as ja for Japanese or ja|en for Japanese or English.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'unknown_provider',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'No provider matches the exact name for this media type and region.',
+      recovery:
+        'Check watch_region and use the exact name or provider_id from tmdb_get_watch_providers.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'ambiguous_provider',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Several regional providers share a name.',
+      recovery: 'Choose one of the listed provider ids.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'incomplete_provider_catalog',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'TMDB returned incomplete provider names or ids.',
+      recovery: 'Retry later or supply numeric provider ids.',
+      thrownBy: 'service',
+    },
     {
       reason: 'region_required',
       code: JsonRpcErrorCode.ValidationError,
@@ -195,6 +267,8 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
       ...(input.vote_average_lte !== undefined ? { vote_average_lte: input.vote_average_lte } : {}),
       ...(input.vote_count_gte !== undefined ? { vote_count_gte: input.vote_count_gte } : {}),
       ...(input.with_cast?.length ? { with_cast: input.with_cast } : {}),
+      ...(input.with_keywords?.length ? { with_keywords: input.with_keywords } : {}),
+      ...(input.with_companies?.length ? { with_companies: input.with_companies } : {}),
       ...(input.with_crew?.length ? { with_crew: input.with_crew } : {}),
       ...(input.with_networks?.length ? { with_networks: input.with_networks } : {}),
       ...(input.with_original_language
@@ -212,7 +286,6 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
     // Collect no-op notices for inapplicable filters, plus empty-result guidance.
     const notices: string[] = [];
     const ignoredForTv: string[] = [];
-    const ignoredForMovie: string[] = [];
     if (input.media_type === 'tv') {
       if (input.sort_by.startsWith('revenue.'))
         notices.push(
@@ -221,40 +294,33 @@ export const tmdbDiscoverTitles = tool('tmdb_discover_titles', {
       if (input.with_cast?.length) ignoredForTv.push('with_cast');
       if (input.with_crew?.length) ignoredForTv.push('with_crew');
     }
-    if (input.media_type === 'movie' && input.with_networks?.length)
-      ignoredForMovie.push('with_networks');
     if (ignoredForTv.length)
       notices.push(
         `${ignoredForTv.join(' and ')} ${ignoredForTv.length > 1 ? 'are' : 'is'} movie-only on TMDB and ${ignoredForTv.length > 1 ? 'were' : 'was'} ignored for tv.`,
       );
-    if (ignoredForMovie.length)
+    if (input.media_type === 'movie' && input.with_networks?.length)
       notices.push('with_networks is tv-only on TMDB and was ignored for movie.');
-    if (result.results.length === 0) {
-      notices.push(
+    notices.push(
+      ...pageNotices(
+        'discover',
+        result,
         'No titles matched the active filters. Try lowering vote_count_gte, widening the date range, or dropping a genre.',
-      );
-    }
-
+      ),
+    );
     ctx.enrich({ attribution: TMDB_ATTRIBUTION });
     ctx.enrich.total(result.total_results);
     if (notices.length) ctx.enrich.notice(notices.join(' '));
-
     return result;
   },
 
   format: (result) => {
-    if (result.results.length === 0) {
-      return [
-        {
-          type: 'text',
-          text: `No results (${result.total_results} total; page ${result.page}/${result.total_pages}).`,
-        },
-      ];
+    const blocks = formatListPage('discover', result);
+    if (result.resolved_ids) {
+      const filters = Object.entries(result.resolved_ids).flatMap(([key, ids]) =>
+        ids ? [`\`${key}\` ${ids.join(', ')}`] : [],
+      );
+      blocks.push({ type: 'text', text: `Resolved ids — ${filters.join(' · ')}` });
     }
-    const lines = [
-      `**${result.total_results} results** (page ${result.page}/${result.total_pages})\n`,
-    ];
-    for (const r of result.results) lines.push(`- ${renderSummaryItem(r)}`);
-    return [{ type: 'text', text: lines.join('\n') }];
+    return blocks;
   },
 });

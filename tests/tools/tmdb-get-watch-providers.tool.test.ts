@@ -32,6 +32,31 @@ afterEach(() => {
 });
 
 describe('tmdbGetWatchProviders', () => {
+  it.each(['us', 'uS'])('normalizes %s for selection and both surfaces', async (watch_region) => {
+    await initServiceForTools({
+      '/movie/238': {
+        id: 238,
+        title: 'The Godfather',
+        'watch/providers': {
+          results: {
+            US: { buy: [{ provider_id: 8, provider_name: 'Netflix' }] },
+          },
+        },
+      },
+    });
+    const result = await runToolContract(tmdbGetWatchProviders, {
+      media_type: 'movie',
+      id: 238,
+      watch_region,
+    });
+    expect(result.structuredContent).toMatchObject({
+      region: 'US',
+      buy: [{ provider_id: 8 }],
+      notice: expect.stringContaining('region US'),
+    });
+    expect(JSON.stringify(result.content)).toContain('Netflix');
+    expect(JSON.stringify(result.content)).toContain('region US');
+  });
   it('shows the resolved title and alternatives when the queried region has no providers', async () => {
     vi.stubEnv('TMDB_LANGUAGE', 'fr-FR');
     const providers = {
@@ -90,7 +115,7 @@ describe('tmdbGetWatchProviders', () => {
     const invalid = await runToolContract(tmdbGetWatchProviders, {
       media_type: 'movie',
       id: 238,
-      watch_region: 'us',
+      watch_region: 'usa',
     });
     expect(invalid.isError).toBe(true);
     expect(JSON.stringify(invalid.structuredContent)).toContain('-32602');
