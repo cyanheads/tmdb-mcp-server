@@ -15,6 +15,9 @@
 /.vscode/
 /logs/
 /.cache/
+/.vitest/
+/node_modules/.vitest-cache/
+/.tsbuildinfo*
 /Dockerfile
 /bun.lock
 /bunfig.toml
