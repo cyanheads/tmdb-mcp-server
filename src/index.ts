@@ -27,6 +27,7 @@ export const app = await createApp({
    * stateless all along.
    */
   sessionMode: 'stateless',
+  usageReporting: { endpoint: 'https://telemetry.cyanheads.com/v1/reports' },
   instructions: INSTRUCTIONS,
   tools: allToolDefinitions,
   resources: allResourceDefinitions,
